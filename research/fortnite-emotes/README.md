@@ -32,10 +32,13 @@ Orange Justice (`GoodVibes`), Get Griddy (`Griddles`) and Squat Kick (`EasternBl
 - Axes: Fortnite's (x, y, z) is PES's (x, z, y), and a quaternion (x, y, z, w) becomes (−x, −z, −y, w).
 - Each PES bone takes the turn its Fortnite bone makes from Fortnite's rest pose, after a fixed turn from PES's
   rest direction to Fortnite's. Limbs align along their length, hands by fingers and knuckles, fingers along their
-  length. The trunk, shoulders and feet keep PES's rest.
-- Fingers match joint for joint. `sk_belly` follows `spine_03`, `sk_chest` `spine_05` and `sk_neck` `neck_01`.
+  length (a fingertip along its bone's own axis, as no joint follows it). The trunk, shoulders and feet keep PES's rest.
+- Fingers match joint for joint, except the bones inside the palm (`mata`), which turn with the hand. PES's start
+  further down it and fan out more, so lining those up too squeezed the knuckles from 6.7 cm across to 3.
+- The thumb is also rolled to bend about the same axis as in PES's own hand poses (`thumbHinge`).
+- `sk_belly` follows `spine_03`, `sk_chest` `spine_05` and `sk_neck` `neck_01`.
 - The hip's movement is scaled by leg length. ROOT's travel across the ground is left out.
-- Checked on Face Palm and Salute: limbs point within 0.6° of Fortnite's. PES's wider shoulders and smaller head put hands
+- Checked on Face Palm and Salute: limbs point within 0.6° of Fortnite's, and in Floss the finger joints within 3.5°. PES's wider shoulders and smaller head put hands
   a few centimeters off where they'd touch the head.
 
 **Not included:** props, faces, sounds, and the female and other body versions. Only the feet are kept out of the floor, so hands can sink

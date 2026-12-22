@@ -36,6 +36,9 @@ Vector3 PesPos(string b) { var p = pes.GetProperty(b).GetProperty("pos"); return
 string PesParent(string b) => pes.GetProperty(b).GetProperty("parent").GetString() ?? "";
 var order = map.Select(m => m.pes).ToList();
 var parentIndex = order.Select(b => order.IndexOf(PesParent(b))).ToArray(); // each one's parent is in the list (the hip has none)
+// What PES's left thumb bends about, in its rest pose: from the game's hand poses (assets/animations/hands.json).
+// A thumb lined up only along its length comes out rolled 30° from Fortnite's.
+var thumbHinge = new Vector3(0.886f, 0.314f, -0.344f);
 
 // Fortnite's axes (x the player's left, y forward, z up, left-handed) -> PES's (x left, y up, z forward).
 static Vector3 V(FVector v) => new((float)v.X, (float)v.Z, (float)v.Y);
@@ -52,7 +55,8 @@ Rig RigOf(UAnimSequence a) {
         rig.Bones = map.Select(m => rig.Names.TryGetValue(m.fn, out var i) ? i : throw new Exception($"skeleton {sk.Name} has no {m.fn}")).ToArray();
         var (q, p) = rig.World(rig.Ref.Select(t => (Q(t.Rotation), V(t.Translation))).ToArray());
         rig.RestQ = q; rig.RestP = p;
-        rig.Align = Alignments(b => p[rig.Names[map.First(m => m.pes == b).fn]]);
+        int At(string b) => rig.Names[map.First(m => m.pes == b).fn];
+        rig.Align = Alignments(b => p[At(b)], (b, axis) => Vector3.Transform(axis, q[At(b)]));
         float Leg(Func<string, Vector3> at) => (at("sk_thigh_l") - at("sk_leg_l")).Length() + (at("sk_leg_l") - at("sk_foot_l")).Length();
         rig.Scale = Leg(PesPos) / Leg(b => p[rig.Names[map.First(m => m.pes == b).fn]]);
         return rig;
@@ -61,8 +65,11 @@ Rig RigOf(UAnimSequence a) {
 
 // The turn from each PES bone's rest to where Fortnite's rest pose has it, from the two rigs' joint positions (`fn`).
 // Limbs line up along their length, the hand by its fingers and knuckles too, the fingers from there along
-// their length. The trunk, shoulders and feet keep PES's own rest: both rigs stand upright with their feet flat.
-Quaternion[] Alignments(Func<string, Vector3> fn) {
+// their length. The bones inside the palm (mata) turn with the hand: PES's start further down it than Fortnite's and
+// fan out more, so lining them up squeezes the knuckles together. Nothing follows a fingertip's joint, so its direction
+// is its bone's own (`axis` gives a Fortnite bone's axis at rest, x being its length and y, here, its hinge).
+// The trunk, shoulders and feet keep PES's own rest: both rigs stand upright with their feet flat.
+Quaternion[] Alignments(Func<string, Vector3> fn, Func<string, Vector3, Vector3> axis) {
     var turns = order.ToDictionary(b => b, _ => Quaternion.Identity);
     foreach (var s in new[] { "l", "r" }) {
         foreach (var (b, c) in new[] { ("sk_upperarm", "sk_forearm"), ("sk_forearm", "sk_hand"), ("sk_thigh", "sk_leg"), ("sk_leg", "sk_foot") })
@@ -71,9 +78,13 @@ Quaternion[] Alignments(Func<string, Vector3> fn) {
         var hand = turns[$"sk_hand_{s}"] = Palm(fn) * Quaternion.Inverse(Palm(PesPos));
         foreach (var finger in new[] { "thumb", "index", "middle", "ring", "pinky" }) {
             var joints = order.Where(b => b.StartsWith($"skh_{finger}_") && b.EndsWith("_" + s)).ToArray();
-            for (int i = 0; i < joints.Length; i++)
-                turns[joints[i]] = i + 1 == joints.Length ? turns[joints[i - 1]]
-                    : FromTo(Vector3.Transform(PesPos(joints[i + 1]) - PesPos(joints[i]), hand), fn(joints[i + 1]) - fn(joints[i])) * hand;
+            for (int i = 0; i < joints.Length; i++) {
+                bool tip = i + 1 == joints.Length;
+                var from = tip ? PesPos(joints[i]) - PesPos(joints[i - 1]) : PesPos(joints[i + 1]) - PesPos(joints[i]);
+                var to = tip ? axis(joints[i], s == "l" ? Vector3.UnitX : -Vector3.UnitX) : fn(joints[i + 1]) - fn(joints[i]);
+                turns[joints[i]] = finger == "thumb" ? Basis(to, axis($"skh_thumb_pip_{s}", Vector3.UnitY)) * Quaternion.Inverse(Basis(from, s == "l" ? thumbHinge : thumbHinge * new Vector3(1, -1, -1)))
+                    : joints[i].Contains("_mata_") ? hand : FromTo(Vector3.Transform(from, hand), to) * hand;
+            }
         }
     }
     return order.Select(b => turns[b]).ToArray();

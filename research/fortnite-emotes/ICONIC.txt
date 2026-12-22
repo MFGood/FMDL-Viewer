@@ -325,3 +325,6 @@ KungFuSalute
 InkHoop_Yodel
 Heartsign
 WiryPerk
+RoundThumb
+IvyStub
+HightowerTomato_NPC
