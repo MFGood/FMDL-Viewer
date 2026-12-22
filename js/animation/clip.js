@@ -1,10 +1,12 @@
-// clip.js — keyframed animation clips on the PES skeleton: .anim text clips and PES's own .gani motions.
+// clip.js — keyframed animation clips on the PES skeleton: .anim text clips, PES's own .gani motions and
+// .emote clips (Fortnite's emotes, already turned onto PES's skeleton by research/fortnite-emotes).
 // A clip is { frames, fps, parents, rotations, hip, rest, ground }: rotations (Map bone -> keys,
 // [[frame, quaternion], …]) relative to the bone's parent in the clip's own rig (`parents`), and the hip's
 // offset from rest (keys of [x, y, z] in PES axes and meters). Both rigs hold the arms out at rest (a
 // T-pose) and the legs straight down (`rest`), where PES's rest pose is an A-pose with the legs leaning
 // out, all with identity rotations; so each limb is first turned from PES's rest direction to the rig's,
-// then by the clip. Clips play in place, looping. A clip may also carry hand poses
+// then by the clip. Clips play in place, looping (from frame `loop`, if
+// it has an intro). A clip may also carry hand poses
 // (hands: { l, r }, see withHands), which the fingers blend between as it plays.
 
 import { qMul, qInv, qRotate, qSlerp, qFromTo, qAxis, norm, sub, forwardKinematics } from './quat.js';
@@ -104,10 +106,42 @@ export function ganiClip(buffer) {
   return { frames, fps, parents: GANI_PARENTS, rotations, hip, hipFrame: 'ROOT', rest: GANI_REST, ground: 'frame', kmh };
 }
 
+// ---------------------------------------------------------------- .emote
+
+/**
+ * Parse an .emote into a clip: "EMOT", then u16s (version, fps, last frame, loop frame, bone count), then the
+ * hip's keys and each bone's in EMOTE_BONES's order: u16 count, [u16 frame, i16 values…]. Rotations are
+ * already relative to PES's rest pose and bones, fingers included, so nothing is turned at rest.
+ */
+export function parseEmote(buffer) {
+  const view = new DataView(buffer), magic = String.fromCharCode(...new Uint8Array(buffer, 0, 4));
+  const [version, fps, frames, loop, count] = [0, 1, 2, 3, 4].map((i) => view.getUint16(4 + 2 * i, true));
+  const bones = Object.keys(EMOTE_PARENTS);
+  if (magic !== 'EMOT' || version !== 1 || count !== bones.length) throw new Error('Not an .emote file this viewer reads');
+  let at = 14;
+  const keys = (size, unit) => Array.from({ length: view.getUint16((at += 2) - 2, true) }, () => {
+    const key = [view.getUint16(at, true), Array.from({ length: size }, (_, i) => view.getInt16(at + 2 + 2 * i, true) / unit)];
+    at += 2 + 2 * size;
+    return key;
+  });
+  const hip = keys(3, 4000);
+  return { frames, fps, loop, parents: EMOTE_PARENTS, rotations: new Map(bones.map((bone) => [bone, keys(4, 32767)])), hip, rest: {}, ground: 'frame', ownHands: true };
+}
+
 // ---------------------------------------------------------------- hands
 
 // The finger joints, parents before children (the game's hand rig and PES's skeleton agree on the parents).
 const FINGERS = ['thumb_mata', 'thumb_mcp', 'thumb_pip', ...['index', 'middle', 'ring', 'pinky'].flatMap((f) => ['mata', 'mcp', 'pip', 'dip'].map((j) => `${f}_${j}`))];
+
+// The bones of an .emote and their parents, in the file's order (`map` in research/fortnite-emotes/Program.cs).
+const EMOTE_PARENTS = { dsk_hip: null, sk_belly: 'dsk_hip', sk_chest: 'sk_belly', sk_neck: 'sk_chest', sk_head: 'sk_neck' };
+for (const s of ['l', 'r']) {
+  Object.assign(EMOTE_PARENTS, {
+    [`sk_shoulder_${s}`]: 'sk_chest', [`sk_upperarm_${s}`]: `sk_shoulder_${s}`, [`sk_forearm_${s}`]: `sk_upperarm_${s}`, [`sk_hand_${s}`]: `sk_forearm_${s}`,
+    [`sk_thigh_${s}`]: 'dsk_hip', [`sk_leg_${s}`]: `sk_thigh_${s}`, [`sk_foot_${s}`]: `sk_leg_${s}`,
+  });
+  FINGERS.forEach((joint, i) => { EMOTE_PARENTS[`skh_${joint}_${s}`] = joint.endsWith('_mata') ? `sk_hand_${s}` : `skh_${FINGERS[i - 1]}_${s}`; });
+}
 
 // The game's hand rig (hand_anim_skel) lies turned from PES's hand: this rotation takes its rest positions
 // onto PES's left-hand bones exactly (a fit of all 19 joints, research/hand-animations). A finger's rotation
@@ -128,9 +162,12 @@ export const CLIP_HANDS = '', OPEN_HANDS = 'open';
  * The clip with hand poses from hands.json ({ poses: { name: left-hand pose }, clips: { path: { l, r } } }), where
  * each hand's records are [start frame, end frame, pose name]: the hand holds each pose over its frames, blending
  * to the next across the gap between them (or while their frames overlap), and holds the last. `choice` is CLIP_HANDS (the game's
- * records for the clip, or DEFAULT_HAND_POSE without any), OPEN_HANDS (none) or a pose held throughout.
+ * records for the clip, or DEFAULT_HAND_POSE without any), OPEN_HANDS (none) or a pose held throughout. A clip
+ * that moves the fingers itself (ownHands) keeps them for CLIP_HANDS, and stops for the others.
  */
 export function withHands(clip, hands, path, choice = CLIP_HANDS) {
+  if (clip.ownHands && choice === CLIP_HANDS) return clip;
+  if (clip.ownHands) clip = { ...clip, rotations: new Map([...clip.rotations].filter(([bone]) => !bone.startsWith('skh_'))) };
   if (!hands || choice === OPEN_HANDS) return { ...clip, hands: null };
   const hold = (name) => ({ l: [[0, 0, name]], r: [[0, 0, name]] });
   const records = choice !== CLIP_HANDS ? hold(choice) : hands.clips[path] || hold(DEFAULT_HAND_POSE);
@@ -284,11 +321,13 @@ function clipLift(clip, sk) {
 }
 
 /**
- * Pose at time t (seconds, looping) for skeleton `sk` = { name: { parent, pos } }, as runPose does:
+ * Pose at time t (seconds, looping; an intro before clip.loop plays once) for skeleton `sk` = { name: { parent, pos } }, as runPose does:
  * { local: Map(name -> quaternion relative to parent), hipOffset: [x, y, z] from the hip's rest position }.
  */
 export function clipPose(clip, t, sk) {
-  const length = clipDuration(clip), f = Math.min((((t % length) + length) % length) * clip.fps, clip.frames);
+  const length = clipDuration(clip), intro = (clip.loop || 0) / clip.fps, round = length - intro;
+  const at = t < length && t >= 0 ? t : intro + (((t - intro) % round) + round) % round;
+  const f = Math.min(at * clip.fps, clip.frames);
   const { local, hip } = framePose(clip, f, sk);
   const lift = clip.ground === 'clip' ? clipLift(clip, sk) : clip.ground === 'frame' ? Math.max(0, -lowestSole(local, hip, sk)) : 0;
   return { local, hipOffset: [hip[0], hip[1] + lift, hip[2]] };

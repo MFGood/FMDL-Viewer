@@ -9,7 +9,7 @@ import { options } from '../core/options.js';
 import { state } from '../core/state.js';
 import { scene } from '../scene/stage.js';
 import { runPose } from './run-cycle.js';
-import { parseAnim, ganiClip, withHands, withTurns, clipPose, clipDuration, CLIP_HANDS } from './clip.js';
+import { parseAnim, ganiClip, parseEmote, withHands, withTurns, clipPose, clipDuration, CLIP_HANDS } from './clip.js';
 import { personalTurns } from './personalize.js';
 import { helperBoneMatrices } from './helper-bones.js';
 import { currentShape, applyBodyShape, shoulderHeightOf, neckScaleOf } from './body-shape.js';
@@ -28,7 +28,7 @@ function loadSkeleton() {
   return skeletonLoading;
 }
 
-// The animation played: the run cycle (RUN_CYCLE) or a clip's path under CLIP_FOLDER (.anim or .gani), and
+// The animation played: the run cycle (RUN_CYCLE) or a clip's path under CLIP_FOLDER (.anim, .gani or .emote), and
 // that clip once loaded (as read, and with its hands). Clips start from their first frame when picked.
 export const RUN_CYCLE = 'run', CLIP_FOLDER = 'assets/animations';
 let animation = RUN_CYCLE, bareClip = null, clip = null, clipStart = null, hands = null, handChoice = CLIP_HANDS;
@@ -37,8 +37,19 @@ export const currentAnimation = () => animation;
 /** The playing clip's length and running speed: { seconds, frames, fps, kmh }, or null for the run cycle. */
 export const currentClipInfo = () => clip && { seconds: clipDuration(clip), frames: clip.frames, fps: clip.fps, kmh: clip.kmh };
 
-/** The clips that come with the viewer, by category: { category: [path under CLIP_FOLDER, …] } (its clips.json). */
-export const listClips = () => fetchAsset(`${CLIP_FOLDER}/clips.json`).then((buffer) => JSON.parse(new TextDecoder().decode(buffer)));
+/**
+ * The clips that come with the viewer, by category: { category: [path under CLIP_FOLDER, …] } (its clips.json).
+ * On this computer's own server, also the emotes converted from a Fortnite install (research/fortnite-emotes),
+ * which aren't in the repository.
+ */
+export async function listClips() {
+  const json = (path) => fetchAsset(`${CLIP_FOLDER}/${path}`).then((buffer) => JSON.parse(new TextDecoder().decode(buffer)));
+  const clips = await json('clips.json');
+  if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+    try { clips['Fortnite (this computer)'] = await json('fortnite-local/clips.json'); } catch {}
+  }
+  return clips;
+}
 
 // The game's hand poses and which clips use them (built by research/hand-animations), loaded with the first
 // clip; null if it won't load, and the hands then stay open.
@@ -59,14 +70,14 @@ export const currentPersonalized = () => (clip && personalized[animation]) || nu
 export async function setAnimation(path) {
   if (path === RUN_CYCLE) { animation = RUN_CYCLE; bareClip = clip = null; return; }
   const buffer = await fetchAsset(`${CLIP_FOLDER}/${path}`);
-  const parsed = /\.gani$/i.test(path) ? ganiClip(buffer) : parseAnim(new TextDecoder().decode(buffer));
+  const parsed = /\.gani$/i.test(path) ? ganiClip(buffer) : /\.emote$/i.test(path) ? parseEmote(buffer) : parseAnim(new TextDecoder().decode(buffer));
   [hands, personalized] = await Promise.all([loadHands(), loadPersonalized(), loadSkeleton()]);
   animation = path; bareClip = parsed; clipStart = null;
   setHandChoice(CLIP_HANDS);
 }
 
-/** For the hands picker, while a clip plays: { gameTiming: whether the game times hand poses to it, poses: names, choice }. */
-export const handOptions = () => bareClip && hands && { gameTiming: !!hands.clips[animation], poses: Object.keys(hands.poses), choice: handChoice };
+/** For the hands picker, while a clip plays: { gameTiming: whether the game times hand poses to it, own: whether it moves the fingers itself, poses: names, choice }. */
+export const handOptions = () => bareClip && hands && { gameTiming: !!hands.clips[animation], own: !!bareClip.ownHands, poses: Object.keys(hands.poses), choice: handChoice };
 
 // The player's motion settings for personalized clips: { hunching: 0–4, arm: 0–9, foot: strong foot 'l' or 'r' }.
 let personalSettings = { hunching: 0, arm: 0, foot: 'r' };

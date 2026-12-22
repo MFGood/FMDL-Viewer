@@ -1,2 +1,6 @@
 /.claude/
 /.vscode/
+# Fortnite emotes converted from this computer's install (research/fortnite-emotes)
+/assets/animations/fortnite-local/
+research/fortnite-emotes/bin/
+research/fortnite-emotes/obj/

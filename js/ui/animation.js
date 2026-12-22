@@ -17,7 +17,7 @@ function clipNames(paths) {
   const dirs = paths.map((p) => p.split('/').slice(0, -1));
   let common = dirs[0]?.length ?? 0;
   for (const d of dirs) while (common && d.slice(0, common).join('/') !== dirs[0].slice(0, common).join('/')) common--;
-  return paths.map((p) => p.split('/').slice(common).join(' / ').replace(/\.(anim|gani)$/i, '').replace(/^dml_goal_celebrate_/, ''));
+  return paths.map((p) => p.split('/').slice(common).join(' / ').replace(/\.(anim|gani|emote)$/i, '').replace(/^dml_goal_celebrate_/, ''));
 }
 
 const categoryOf = (path) => Object.keys(categories).find((c) => categories[c].includes(path));
@@ -30,7 +30,7 @@ function showClips(category) {
 }
 
 /**
- * The hands list for the playing clip: first the clip's own, which is the game's timing for it (default) or else
+ * The hands list for the playing clip: first the clip's own, which is its finger motion or the game's timing for it (default) or else
  * DEFAULT_HAND_POSE (guessed, as where the game picks one for such clips isn't known); then open hands and each of
  * the game's poses, held throughout. Hidden for the run cycle, which poses its own hands.
  */
@@ -38,8 +38,8 @@ function renderHands() {
   const select = $('animHands'), info = handOptions();
   select.parentElement.hidden = select.labels[0].hidden = !info;
   if (!info) return;
-  const own = new Option(info.gameTiming ? "Game's timing (default)" : `${DEFAULT_HAND_POSE} (guessed)`, CLIP_HANDS);
-  const poses = [...info.poses].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).filter((name) => info.gameTiming || name !== DEFAULT_HAND_POSE);
+  const own = new Option(info.own ? "Clip's own (default)" : info.gameTiming ? "Game's timing (default)" : `${DEFAULT_HAND_POSE} (guessed)`, CLIP_HANDS);
+  const poses = [...info.poses].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).filter((name) => info.own || info.gameTiming || name !== DEFAULT_HAND_POSE);
   select.replaceChildren(own, new Option('Open', OPEN_HANDS), ...poses.map((name) => new Option(name, name)));
   select.value = info.choice;
 }
