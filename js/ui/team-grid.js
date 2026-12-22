@@ -4,7 +4,7 @@
 
 import { readFile } from '../core/files.js';
 import { state } from '../core/state.js';
-import { playerTitle, twoDigits } from '../export/players.js';
+import { playerTitle, shownNumber, twoDigits } from '../export/players.js';
 import { capturePicture, viewAngle } from '../scene/capture.js';
 import { playablePlayers, openPlayer } from './team.js';
 import { captureView } from '../open/opening.js';
@@ -86,14 +86,14 @@ function drawPlayerTile(g, x, y, w, h, band, { image, player, colors: [c1, c2], 
   g.fillRect(x, y + h - band, w, band);
   g.textBaseline = 'middle';
   let left = x + band * 0.3;
-  if (player.number != null) {
+  if (shownNumber(player) != null) {
     const box = band * 1.2;
     g.fillStyle = c2;
     g.fillRect(x, y + h - band, box, band);
     g.fillStyle = ink(c2);
     g.textAlign = 'center';
     fitFont(g, '00', box * 0.8, band * 0.62, 700, DISPLAY);
-    g.fillText(twoDigits(player.number), x + box / 2, y + h - band / 2);
+    g.fillText(twoDigits(shownNumber(player)), x + box / 2, y + h - band / 2);
     left = x + box + band * 0.25;
   }
   const name = playerTitle(player);

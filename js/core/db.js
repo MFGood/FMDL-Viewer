@@ -1,5 +1,5 @@
 // db.js — the viewer's IndexedDB database, for what it keeps between visits: the save file ("saves") and
-// the last export folder and refs_to_add folder opened ("folders").
+// the last export folder and referees' and balls' folders opened ("folders").
 
 import { openDB } from 'idb';
 

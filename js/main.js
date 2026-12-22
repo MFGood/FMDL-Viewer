@@ -25,12 +25,12 @@ import { initCapture } from './ui/capture.js';
 import { initCheck } from './ui/check.js';
 import { initTabs } from './ui/tabs.js';
 import { initAnimationPicker } from './ui/animation.js';
-import { openBatch, reload, canReload, openSample, restoreFolder, restoreReferees } from './open/opening.js';
+import { openBatch, reload, canReload, openSample, restoreFolder, restorePinned } from './open/opening.js';
 import { pickedBatch, droppedBatch, batchFiles, folderBatch, canReadFolder } from './open/gather.js';
 
 initNotices();
 restoreFolder(); // before the save, so its teams aren't listed only once the save is read
-restoreReferees();
+restorePinned();
 initSettings();
 initCapture();
 initCheck();

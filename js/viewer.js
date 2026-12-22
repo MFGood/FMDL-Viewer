@@ -60,7 +60,7 @@ async function readPreFoxModel(path, problems) {
   let mtl = null;
   if (!listing?.mtl) {
     problems.push(listing && !listing.xml
-      ? `${fileOf(path)}: no hair.mtl or face.mtl next to it, so it has no materials`
+      ? `${fileOf(path)}: no ${listing.type === 'ball' ? 'ball.mtl' : 'hair.mtl or face.mtl'} next to it, so it has no materials`
       : `${fileOf(path)}: its .xml assigns no .mtl, so it has no materials`);
   }
   else {

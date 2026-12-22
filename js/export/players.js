@@ -238,6 +238,9 @@ export function hiddenParts(player, path) {
 
 export const twoDigits = (n) => String(n).padStart(2, '0');
 
+/** The number shown with a player: theirs in the team, or a ball's place in the game's list; null for none. */
+export const shownNumber = (p) => p.number ?? p.badge ?? null;
+
 export function playerTitle(p) {
   if (p.collars) return 'Collars';
   return p.name || (p.number != null ? `Player ${twoDigits(p.number)}` : p.gearId ? `Boots / gloves ${p.gearId}` : 'Unnamed');
@@ -246,6 +249,7 @@ export function playerTitle(p) {
 /** One line under the player's name: which models they have. */
 export function playerSummary(p) {
   if (p.collars) return `${p.fmdls.length} collar model${p.fmdls.length === 1 ? '' : 's'}`;
+  if (p.ball) return [p.gearId, !p.ball.listed && 'not in balls_list.txt', !p.fmdls.length && 'no model'].filter(Boolean).join(' · ');
   const parts = [];
   if (p.face?.fmdls.length) parts.push('face');
   if (p.boots?.fmdls.length) parts.push(p.gearId ? `boots k${p.gearId}` : 'boots');

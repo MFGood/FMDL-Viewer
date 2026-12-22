@@ -7,7 +7,7 @@ import { state } from '../core/state.js';
 import { fileOf, parseKitName } from '../formats/aet.js';
 import { readDds } from '../formats/texture-files.js';
 import { decodeToRGBA } from '../formats/block-decode.js';
-import { modelsFor, playerTitle, playerSummary, viewedPlayer, twoDigits } from '../export/players.js';
+import { modelsFor, playerTitle, playerSummary, viewedPlayer, shownNumber, twoDigits } from '../export/players.js';
 import { loadModels, showNoModels } from '../viewer.js';
 import { renderPlayerPanel } from './details.js';
 import { renderBodyPanel } from './body-shape.js';
@@ -20,7 +20,7 @@ const portraits = new Map(); // path -> Promise<data URL | null>
 
 function portraitUrl(path) {
   if (!portraits.has(path)) portraits.set(path, (async () => {
-    const image = readDds(await readFile(path));
+    const image = await readDds(await readFile(path));
     const rgba = decodeToRGBA(image);
     const canvas = document.createElement('canvas');
     canvas.width = image.width; canvas.height = image.height;
@@ -41,8 +41,8 @@ async function renderHeader() {
   $('teamName').textContent = aet.teamName || fileOf(aet.root) || 'Aesthetics export';
   const kitCount = index.textureStems(aet.kitDir).filter((t) => { const kit = parseKitName(t.stem); return kit && !kit.prefix && !kit.suffix; }).length;
   const withModels = aet.players.filter((p) => p.fmdls.length).length;
-  $('rosterHeading').textContent = aet.referees ? 'Referees' : 'Players';
-  $('teamMeta').textContent = `${plural(aet.players.length, aet.referees ? 'referee' : 'player')} · ${withModels} with models${aet.referees ? '' : ` · ${plural(kitCount, 'kit')}`}`;
+  $('rosterHeading').textContent = aet.kind ? aet.teamName : 'Players';
+  $('teamMeta').textContent = `${plural(aet.players.length, { referees: 'referee', balls: 'ball' }[aet.kind] || 'player')} · ${withModels} with models${aet.kind ? '' : ` · ${plural(kitCount, 'kit')}`}`;
 
   const crest = $('crest');
   crest.hidden = true;
@@ -57,9 +57,10 @@ async function renderHeader() {
 }
 
 function playerRow(player) {
-  const badge = player.number != null ? twoDigits(player.number) : player.collars ? 'C' : '–';
+  const shown = shownNumber(player);
+  const badge = shown != null ? twoDigits(shown) : player.collars ? 'C' : '–';
   const thumb = el('div', { class: 'thumb' }, badge);
-  const number = player.number != null && player.name ? el('span', { class: 'num' }, twoDigits(player.number)) : null;
+  const number = shown != null && player.name ? el('span', { class: 'num' }, twoDigits(shown)) : null;
   const body = el('div', {}, el('div', { class: 'pname' }, number, playerTitle(player)), el('div', { class: 'pmeta' }, playerSummary(player)));
   const viewable = modelsFor(player).length > 0;
   const active = player === state.activePlayer;

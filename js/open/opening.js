@@ -12,7 +12,7 @@ import {
 import { setStatus, flashStatus, showError, hideError, forgetDismissedErrors } from '../core/notices.js';
 import { state } from '../core/state.js';
 import { database } from '../core/db.js';
-import { FileIndex, normPath, fileOf, scanExport, findRoots, findReferees, scanReferees } from '../formats/aet.js';
+import { FileIndex, normPath, fileOf, scanExport, findRoots, findReferees, scanReferees, findBalls, scanBalls } from '../formats/aet.js';
 import { linkSaveTeam } from '../export/save-team.js';
 import { readKitConfigs } from '../export/in-game.js';
 import { DEFAULTS, DEFAULT_FILES, DEFAULT_LISTINGS, playerSettings } from '../export/players.js';
@@ -169,7 +169,7 @@ const openArchive = (file) => (/\.zip$/i.test(file.name) ? openZip(file) : openW
 // ---------------------------------------------------------------- several teams at once
 
 let teams = [];       // the exports of what's open: [{ key, label, archive | items }]
-let teamKey = null;   // the one shown, or REFEREES
+let teamKey = null;   // the one shown, or a PINNED one's key
 const teamSettings = new Map(); // team key -> its players' settings, kept while another team is shown
 
 /**
@@ -189,15 +189,15 @@ function teamsIn(items) {
 }
 
 /**
- * The team selector in the header, shown while there's more than one export, or the referees, to pick from. Until
+ * The team selector in the header, shown while there's more than one export, or the referees or balls, to pick from. Until
  * one is picked it can list the teams of the folder remembered from the last visit.
  */
 function renderTeamSelect() {
   const select = $('teamSelect');
-  select.hidden = teams.length < 2 && !referees;
+  select.hidden = teams.length < 2 && !pinned.size;
   select.textContent = '';
   if (teamKey === null) select.append(el('option', { value: '', disabled: '' }, remembered ? `${remembered.name}: pick a team` : 'Pick a team'));
-  if (referees) select.append(el('option', { value: REFEREES }, 'Referees'));
+  for (const [key, { label }] of Object.entries(PINNED)) if (pinned.has(key)) select.append(el('option', { value: key }, label));
   for (const team of teams) select.append(el('option', { value: team.key }, team.label));
   select.value = teamKey ?? '';
 }
@@ -229,8 +229,8 @@ async function openTeam(team) {
 
 /** Show another of the open exports, each keeping its players' settings. */
 async function switchTeam(key) {
-  if (key === REFEREES) {
-    if (key !== teamKey) await openReferees();
+  if (isPinned(key)) {
+    if (key !== teamKey) await openPinned(key);
     return;
   }
   const team = teams.find((t) => t.key === key);
@@ -278,7 +278,7 @@ async function rememberFolder(handle) {
 
 /**
  * List the teams of the folder remembered from the last visit in the team selector (which shows if there's more
- * than one, or referees).
+ * than one, or referees or balls).
  * Where the browser still allows reading the folder (Chrome's "allow on every visit"), it's looked through
  * again first, so the list is what's in it now.
  */
@@ -315,83 +315,112 @@ async function openRemembered(key) {
   await openBatch(folderBatch(handle), key);
 }
 
-// ---------------------------------------------------------------- the referees
+// ---------------------------------------------------------------- the referees and the balls
 
-// The 4cc refs compiler's refs_to_add folder, picked in the settings and listed as a team of its own above the
-// others, whatever else is open. Its handle is kept like the last folder's; from a browser that gives none, it's
-// the picked files, for this visit.
-const REFEREES = 'referees'; // its team key, and its key in FOLDERS: { handle }
-let referees = null;         // { name, handle } or { name, picked: a batch }
+// The 4cc refs compiler's refs_to_add folder and the 4cc balls compiler's folder, picked in the settings and each
+// listed as a team of its own above the others, whatever else is open. Their handles are kept like the last folder's,
+// in FOLDERS under the team's key: { handle }; from a browser that gives none, it's the picked files, for this visit.
+//   button, hint    its section in the settings: the button's label, and what to say with no folder open
+//   find(index, readText)  what's in the picked folder's files
+//   problem(found, name)   why that can't be shown, or null
+//   folders(found)  the folders readModelLists should know of
+//   scan(found)     the team, once its files are registered
+const PINNED = {
+  referees: {
+    label: 'Referees', button: 'Open refs_to_add folder…',
+    hint: "The 4cc refs compiler's refs_to_add folder, with a folder per referee. They're listed as a team, Referees, at the top of the team list.",
+    find: async (files) => findReferees(files),
+    problem: (found, name) => (found.referees.length ? null : `${name} has no referees: it should have a folder for each, with face, boots or gloves folders in it.`),
+    folders: (found) => found.referees,
+    scan: (found) => scanReferees(found, index, isModelPath, modelsListedFor),
+  },
+  balls: {
+    label: 'Balls', button: 'Open balls compiler folder…',
+    hint: "The 4cc balls compiler's folder. Its balls are listed as a team, Balls, at the top of the team list, in the order of balls_list.txt: those in Balls_fmdl or Balls_mtl, by fox_mode in settings.txt.",
+    find: findBalls,
+    problem: (found, name) => (found.balls.length ? null : `${name} has no balls${found.folder === name ? '' : ` in ${found.folder}`}: there should be a folder for each, with a ball.fmdl or ball.model in it.`),
+    folders: (found) => found.balls.map((b) => ({ ball: b.dir })),
+    scan: (found) => scanBalls(found, index, isModelPath),
+  },
+};
+const isPinned = (key) => key !== null && Object.hasOwn(PINNED, key);
+const pinned = new Map(); // key -> its folder: { name, handle } or { name, picked: a batch }
 
-/** The Referees section of the settings: which folder is open, or what to open. */
-function renderReferees() {
-  $('refereesForget').hidden = !referees;
-  $('refereesInfo').textContent = !referees
-    ? "The 4cc refs compiler's refs_to_add folder, with a folder per referee. They're listed as a team, Referees, at the top of the team list."
-    : `${referees.name} is in the team list as Referees${referees.handle ? ', and stays there between visits' : ". This browser can't remember it for the next visit"}.`;
+/** A pinned team's section of the settings: which folder is open, or what to open. */
+function renderPinned(key) {
+  const folder = pinned.get(key), { label, hint } = PINNED[key];
+  $(`${key}Forget`).hidden = !folder;
+  $(`${key}Info`).textContent = !folder ? hint
+    : `${folder.name} is in the team list as ${label}${folder.handle ? ', and stays there between visits' : ". This browser can't remember it for the next visit"}.`;
 }
 
-/** List the referees' folder remembered from an earlier visit in the team selector. */
-export async function restoreReferees() {
-  renderReferees();
-  let kept;
-  try { kept = await (await database()).get(FOLDERS, REFEREES); } catch { return; }
-  if (!kept || referees) return; // or one was opened meanwhile
-  referees = { name: kept.handle.name, handle: kept.handle };
-  renderReferees();
-  renderTeamSelect();
+/** List the referees' and balls' folders remembered from an earlier visit in the team selector. */
+export async function restorePinned() {
+  for (const key of Object.keys(PINNED)) renderPinned(key);
+  for (const key of Object.keys(PINNED)) {
+    let kept;
+    try { kept = await (await database()).get(FOLDERS, key); } catch { return; }
+    if (!kept || pinned.has(key)) continue; // or one was opened meanwhile
+    pinned.set(key, { name: kept.handle.name, handle: kept.handle });
+    renderPinned(key);
+    renderTeamSelect();
+  }
 }
 
-/** Open a refs_to_add folder picked in the settings, and remember it if it has referees. */
-export async function openRefereesFolder(folder) {
-  if (!await openReferees(folder) || !folder.handle) return;
-  try { await (await database()).put(FOLDERS, { handle: folder.handle }, REFEREES); }
-  catch (e) { console.warn("Couldn't remember the referees' folder in the browser:", e); }
+/** Open a pinned team's folder picked in the settings, and remember it if it has what it should. */
+export async function openPinnedFolder(key, folder) {
+  if (!await openPinned(key, folder) || !folder.handle) return;
+  try { await (await database()).put(FOLDERS, { handle: folder.handle }, key); }
+  catch (e) { console.warn(`Couldn't remember the ${key}' folder in the browser:`, e); }
 }
 
-/** Take the referees off the team list, and forget their folder. */
-export async function forgetReferees() {
-  referees = null;
-  if (teamKey === REFEREES) setTeam(null); // they stay in view until something else is opened
-  teamSettings.delete(REFEREES);
+/** Take a pinned team off the team list, and forget its folder. */
+export async function forgetPinned(key) {
+  pinned.delete(key);
+  if (teamKey === key) setTeam(null); // it stays in view until something else is opened
+  teamSettings.delete(key);
   $('reload').disabled = !canReload();
-  renderReferees();
+  renderPinned(key);
   renderTeamSelect();
-  try { await (await database()).delete(FOLDERS, REFEREES); }
-  catch (e) { console.warn("Couldn't forget the referees' folder:", e); }
+  try { await (await database()).delete(FOLDERS, key); }
+  catch (e) { console.warn(`Couldn't forget the ${key}' folder:`, e); }
 }
 
 /**
- * Show the referees of a folder: the one in the team selector, or one to put there. What's open stays in the
+ * Show a pinned team from a folder: the one in the team selector, or one to put there. What's open stays in the
  * selector too. Resolves to whether it opened; if not, what's shown stays as it was.
  */
-async function openReferees(folder = referees) {
+async function openPinned(key, folder = pinned.get(key)) {
+  const team = PINNED[key];
   const fail = (message) => { setStatus(null); renderTeamSelect(); showError(message); return false; };
   if (!state.pendingRestore) forgetDismissedErrors(); // a reload does this itself
   hideError();
   if (folder.handle) {
     let allowed = false;
     try { allowed = await folder.handle.requestPermission({ mode: 'read' }) === 'granted'; } catch { /* no longer there */ }
-    if (!allowed) return fail(`The browser didn't allow reading ${folder.name} again. Open it with Open refs_to_add folder… in the settings.`);
+    if (!allowed) return fail(`The browser didn't allow reading ${folder.name} again. Open it with ${team.button} in the settings.`);
   }
   setStatus('Reading folder…');
-  let items;
-  try { items = await batchFiles(folder.handle ? folderBatch(folder.handle) : folder.picked); }
-  catch (e) { return fail(`Couldn't read ${folder.name}: ${e.message}`); }
-  const found = findReferees(new FileIndex(items.map((i) => i.path)));
-  if (!found.referees.length) return fail(`${folder.name} has no referees: it should have a folder for each, with face, boots or gloves folders in it.`);
+  let items, found;
+  try {
+    items = await batchFiles(folder.handle ? folderBatch(folder.handle) : folder.picked);
+    const files = new Map(items.map((i) => [normPath(i.path).toLowerCase(), i.file]));
+    found = await team.find(new FileIndex(items.map((i) => i.path)), (path) => files.get(path.toLowerCase()).text());
+  } catch (e) { return fail(`Couldn't read ${folder.name}: ${e.message}`); }
+  const problem = team.problem(found, folder.name);
+  if (problem) return fail(problem);
 
-  referees = folder;
-  setTeam(REFEREES);
-  renderReferees();
+  pinned.set(key, folder);
+  setTeam(key);
+  renderPinned(key);
   renderTeamSelect();
   $('teamSelect').disabled = true;
   try {
     resetAll();
     for (const { path, file } of items) addSource(path, () => file.arrayBuffer());
     rebuildIndex();
-    await readModelLists(DEFAULT_LISTINGS, found.referees);
-    state.aet = scanReferees(found, index, isModelPath, modelsListedFor);
+    await readModelLists(DEFAULT_LISTINGS, team.folders(found));
+    state.aet = team.scan(found);
     linkSaveTeam();
     await showExport(folder.name);
   } finally { $('teamSelect').disabled = false; }
@@ -426,7 +455,7 @@ export async function openBatch(batch, team = null) {
 
   // Opening the same export, archive or model again counts as a reload: keep the view.
   const key = batchKey(items);
-  const reopening = !state.pendingRestore && key && key === openKey && teamKey !== REFEREES && state.models.length > 0;
+  const reopening = !state.pendingRestore && key && key === openKey && !isPinned(teamKey) && state.models.length > 0;
   if (reopening) state.pendingRestore = captureView();
   let replaced;
   try { replaced = await openItems(items, batch.label, team ?? (key && key === openKey ? teamKey : null)); }
@@ -435,7 +464,7 @@ export async function openBatch(batch, team = null) {
   if (replaced) {
     if (key !== openKey) { // a different export
       playerSettings.clear();
-      for (const team of [...teamSettings.keys()]) if (team !== REFEREES) teamSettings.delete(team);
+      for (const team of [...teamSettings.keys()]) if (!isPinned(team)) teamSettings.delete(team);
     }
     openBatches = [batch];
     openKey = key;
@@ -468,22 +497,22 @@ async function checkReadable(batch) {
   return { problem: null, gone };
 }
 
-/** Read the referees' folder again, keeping the referee and camera. */
-async function reloadReferees() {
+/** Read the shown pinned team's folder again, keeping the referee or ball and camera. */
+async function reloadPinned() {
   forgetDismissedErrors();
-  const { picked } = referees;
+  const { picked } = pinned.get(teamKey);
   if (picked) {
     const { problem, gone } = await checkReadable(picked);
     if (problem) { showError(problem); return; }
     picked.picked = picked.picked.filter((i) => !gone.includes(i));
   }
   state.pendingRestore = captureView();
-  try { await openReferees(); } finally { state.pendingRestore = null; }
+  try { await openPinned(teamKey); } finally { state.pendingRestore = null; }
 }
 
-/** Reopen everything that's open, keeping the player, kit and camera. With the referees shown, only them. */
+/** Reopen everything that's open, keeping the player, kit and camera. With the referees or balls shown, only those. */
 export async function reload() {
-  if (teamKey === REFEREES) return reloadReferees();
+  if (isPinned(teamKey)) return reloadPinned();
   if (!openBatches.length) return;
   const batches = [...openBatches];
   const goneNames = [];
@@ -509,7 +538,7 @@ export async function reload() {
   if (goneNames.length) showError(`No longer on disk, so left out: ${goneNames.join(', ')}`);
 }
 
-export const canReload = () => openBatches.length > 0 || teamKey === REFEREES;
+export const canReload = () => openBatches.length > 0 || isPinned(teamKey);
 
 /** Drop files that no longer exist: from the file system, the batches to reload and the export's player lists. */
 export async function forgetFiles(paths) {

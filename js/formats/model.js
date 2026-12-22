@@ -9,7 +9,7 @@
 //   - bones carry the inverse of their bind matrix, with no hierarchy;
 //   - there are no mesh groups, so each mesh gets a group of its own for the model tree.
 
-import { inflate } from './texture-files.js';
+import { unwrapWesys } from './texture-files.js';
 
 export class InvalidModel extends Error {}
 
@@ -21,14 +21,6 @@ const DatumFormat = {
   uint16: 1, uint32: 2, float32: 3, doubleFloat32: 4, tripleFloat32: 5, quadFloat32: 6,
   float32Matrix34: 7, quadInt8: 8, quadFloat8: 9,
 };
-
-/** Unpack a WESYS zlib-compressed file (.model, .mtl and .xml can all be); anything else is returned as is. */
-export async function unwrapWesys(buffer) {
-  const u8 = new Uint8Array(buffer);
-  if (u8.length < 16 || String.fromCharCode(u8[4], u8[5], u8[6], u8[7]) !== 'ESYS') return buffer;
-  const out = await inflate(u8.subarray(16));
-  return out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
-}
 
 const utf8 = new TextDecoder('utf-8');
 

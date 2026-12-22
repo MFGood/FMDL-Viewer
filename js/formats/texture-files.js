@@ -9,6 +9,18 @@ export async function inflate(bytes) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
+/**
+ * Unpack a WESYS zlib-compressed Pre-Fox file (.model, .mtl, .xml and .dds can all be); anything else is returned as
+ * is. Its 16-byte header gives the compressed size at 8: some files have stray bytes after that.
+ */
+export async function unwrapWesys(buffer) {
+  const u8 = new Uint8Array(buffer);
+  if (u8.length < 16 || String.fromCharCode(u8[4], u8[5], u8[6], u8[7]) !== 'ESYS') return buffer;
+  const size = new DataView(buffer).getUint32(8, true);
+  const out = await inflate(u8.subarray(16, size ? 16 + size : undefined));
+  return out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
+}
+
 /** Port of Ftex.ftexToDds, but returns { width, height, format, data } for mip 0 instead of writing a DDS. */
 export async function readFtex(buffer) {
   const dv = new DataView(buffer), u8 = new Uint8Array(buffer);
@@ -46,7 +58,8 @@ export async function readFtex(buffer) {
 }
 
 /** Read mip 0 of a .dds file. */
-export function readDds(buffer) {
+export async function readDds(buffer) {
+  buffer = await unwrapWesys(buffer);
   const dv = new DataView(buffer), u8 = new Uint8Array(buffer);
   if (dv.getUint32(0, true) !== 0x20534444) throw new Error('Not a DDS file');
   const height = dv.getUint32(12, true), width = dv.getUint32(16, true);

@@ -24,7 +24,7 @@ async function decodeImage(buffer) {
 
 /** Decode .dds / .ftex in software. */
 async function decodeGameTexture(path, buffer) {
-  const image = /\.ftex$/i.test(path) ? await readFtex(buffer) : readDds(buffer);
+  const image = /\.ftex$/i.test(path) ? await readFtex(buffer) : await readDds(buffer);
   return { rgba: decodeToRGBA(image), width: image.width, height: image.height };
 }
 

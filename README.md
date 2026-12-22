@@ -17,8 +17,9 @@ To access a static hosted version of the tool, go to <https://mfgood.github.io/F
 - **Animation:** a simple procedural run cycle, or one of the bundled clips, picked by category under the details pane's Animation tab and played in place: idle, walk, sprint and dribble `.anim` clips, and PES 2021 free kick, penalty kick, hunching and goal celebration `.gani` motions. The `.gani` motions play the game's hand poses with them where the game has them (see `research/hand-animations`); the Hands list can swap in any of the game's poses, and marks what plays by default as the game's timing (default) or a guessed grip (guessed). The hunching runs take the game's hunching and arm movement levels, which bend the back and turn the arms as PES does for a player's motion settings. The helper bones (shorts, sleeves, shoulders, collar…) move the way PES moves them, so kits deform as they do in game.
 - **Body shape:** PES's 14 physique settings as sliders, scaling the skeleton the way PES 2016 does.
 - **Face editor:** Pre-Fox players without a face model of their own get PES 16's editable face, with its eyes, mouth, neck and head, and the edit hair their save settings pick when their face folder has no hair. With Edited face on (`b_edit_face` in the save), the face editor frames the face and turns the details pane into the game's face sliders, shaping the face, eyes and mouth the way PES 2016 does, followed by selectors for the hair, eyebrows, beard and skin details that the game paints onto the face.
-- **Settings:** the cog at the top right opens the global settings: display options, default models, a PES save file, the referees' folder and navigation. They're remembered in the browser between visits.
+- **Settings:** the cog at the top right opens the global settings: display options, default models, a PES save file, the referees' and balls' folders and navigation. They're remembered in the browser between visits.
 - **Referees:** open the 4cc refs compiler's `refs_to_add` folder under Referees in the settings, and its referees are listed as a team, Referees, at the top of the team list, whatever export is open. The folder is remembered between visits, like the last export folder.
+- **Balls:** open the 4cc balls compiler's folder under Balls in the settings, and its balls are listed as a team, Balls, below Referees in the team list, in the order of `balls_list.txt` with their names from `name.txt`. They come from `Balls_fmdl` or `Balls_mtl`, by `fox_mode` in `settings.txt`. Remembered between visits too.
 - **Export check:** **Check export** looks the open export over for problems and lists them per player: models that don't read, textures that are missing or unreadable or aren't a power of two in size, vertex weights that don't add up to 1, stray geometry, model names the game won't load, gear IDs with no roster slot, and a missing note, logo or kit config. **Copy report** copies the list as text.
 - **Capture:** the camera button saves a PNG of the player shown, a turntable GIF of them, or a team grid of every player with a first tile for the cup name (you type it in), the team's logo and name, and its colors (from the note's "Team Colours", else the save). Pictures take the view's angle and are framed to fit, at the size you pick, over a transparent, viewport, custom or team-color background.
 - **Save files:** load a PES 15–21 save under Save file in the settings, or drop it on the window (a file without an extension is tried as a save first); it's kept in the browser. An open export is matched to its team in the save, and its players then use their names, body shapes and skin colors from the save (edits are written back to the copy kept in the browser, and **Export** downloads it). The default body also shows and hides pieces the way the game does for FPC setups. A PES 15–17 save goes with Pre-Fox exports and a PES 18–21 save with Fox ones.
@@ -110,7 +111,7 @@ js/
     tabs.js                the right-hand panel's Player, Animation and Model tabs
     animation.js           the Animation tab's category and clip picker
     team.js                left-hand panel: team, players, switching players
-    settings.js            settings panel (cog button): display options, default models, save file, referees, navigation
+    settings.js            settings panel (cog button): display options, default models, save file, referees, balls, navigation
     body-shape.js          the Body shape sliders
     face-editor.js         the Face section and the face editor
     panels.js              the panels over the details pane (settings, capture, export check), one open at a time
@@ -120,7 +121,7 @@ js/
   open/
     gather.js              what was dropped or picked, as files
     archives.js            .zip (JSZip) and .7z / .rar (7-Zip) reading
-    opening.js             opening exports, folders, loose files and the referees' folder; reload
+    opening.js             opening exports, folders, loose files and the referees' and balls' folders; reload
 workers/sevenzip-worker.js 7-Zip extraction, off the main thread
 vendor/7zip/               7-Zip compiled to WebAssembly (loaded only for .7z / .rar)
 assets/

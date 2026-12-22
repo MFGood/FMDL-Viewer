@@ -254,7 +254,7 @@ export function findReferees(index) {
 }
 
 /**
- * The referees (findReferees) as a team, in the shape scanExport returns (with referees: true): each is a player without a
+ * The referees (findReferees) as a team, in the shape scanExport returns (with kind: 'referees'): each is a player without a
  * number, named after their folder, with a Common folder of their own (commonDir).
  */
 export function scanReferees({ root, referees }, index, isModel, listedFor) {
@@ -267,10 +267,75 @@ export function scanReferees({ root, referees }, index, isModel, listedFor) {
       fmdls: [face, boots, gloves].flatMap((p) => p?.fmdls || []),
     };
   });
-  return {
-    root, referees: true, teamName: 'Referees', teamId: null, teamColors: [], notePath: null, logoPath: null,
-    kitDir: null, kitConfigDir: null, commonDir: null, players, collars: [],
+  return pinnedTeam('referees', 'Referees', root, players);
+}
+
+/** A team that isn't an export, in the shape scanExport returns; `kind` tells it from one. */
+const pinnedTeam = (kind, teamName, root, players) => ({
+  kind, root, teamName, teamId: null, teamColors: [], notePath: null, logoPath: null,
+  kitDir: null, kitConfigDir: null, commonDir: null, players, collars: [],
+});
+
+/* ---------- balls ---------- */
+
+const textLines = (text) => text.replace(/^\uFEFF/, '').split(/\r?\n/).filter((line) => line.trim());
+
+/**
+ * The balls in the 4cc balls compiler's folder, as it takes them: a folder per ball in Balls_fmdl (fox_mode=1 in
+ * settings.txt) or Balls_mtl (anything else), in the order of balls_list.txt, where each line starts with a folder's
+ * name. Balls the list leaves out, which the compiler does too, come last, without a number. Without settings.txt
+ * it's Balls_fmdl if there is one; one of the two folders can also be given on its own, for its balls by name.
+ * `index` is of that folder's files alone and `readText(path)` reads one (async). Returns { root, folder: the name of
+ * the balls' folder, balls: [{ dir, id, name, named: whether name.txt gives the name, number or null }], missing:
+ * listed names without a folder, listed: whether there's a list }.
+ */
+export async function findBalls(index, readText) {
+  const top = index.subdirs('')[0] ?? '';
+  const inTop = async (name) => { const path = index.real(join(top, name)); return path ? readText(path) : null; };
+  const mode = /^\s*set\s+"?fox_mode=\s*(\d+)/im.exec(await inTop('settings.txt') ?? '')?.[1];
+  const fox = mode == null ? !!index.subdir(top, 'Balls_fmdl') : +mode === 1;
+  const either = index.subdir(top, 'Balls_fmdl') || index.subdir(top, 'Balls_mtl');
+  const root = either ? index.subdir(top, fox ? 'Balls_fmdl' : 'Balls_mtl') : top;
+  const out = { root: root ?? top, folder: root ? fileOf(root) : fox ? 'Balls_fmdl' : 'Balls_mtl', balls: [], missing: [], listed: false };
+  if (!root) return out;
+
+  const add = async (dir, number, listName = '') => {
+    const note = index.real(`${dir}/name.txt`);
+    const name = note ? textLines(await readText(note)).at(-1)?.trim() : null; // the compiler takes the last line
+    out.balls.push({ dir, id: fileOf(dir), name: name || listName || fileOf(dir), named: !!name, number });
   };
+  const list = await inTop('balls_list.txt'), taken = new Set();
+  out.listed = list != null;
+  let number = 0;
+  for (const line of textLines(list ?? '')) {
+    const [id, , ...rest] = line.trim().split(/\s+/), dir = index.subdir(root, id);
+    if (!dir) { out.missing.push(id); continue; }
+    number++; // as the compiler numbers them: ball001, ball002…
+    if (taken.has(dir)) continue;
+    taken.add(dir);
+    await add(dir, number, rest.join(' '));
+  }
+  const others = index.subdirs(root).filter((dir) => !taken.has(dir) && index.filesIn(dir).some((p) => /^ball\.(fmdl|model)$/i.test(fileOf(p))));
+  others.sort((a, b) => fileOf(a).localeCompare(fileOf(b), undefined, { numeric: true, sensitivity: 'base' }));
+  for (const dir of others) await add(dir, null);
+  return out;
+}
+
+/**
+ * The balls (findBalls) as a team, in the shape scanExport returns (with kind: 'balls'): each is a player with no
+ * number of a roster's, but its own in the game's list (badge), its folder (ball: { dir, fmdls, listed, named }), with
+ * the folder's name as gearId to know it by, and its thumbnail as portrait.
+ */
+export function scanBalls(found, index, isModel) {
+  const players = found.balls.map(({ dir, id, name, named, number }) => {
+    const fmdls = index.filesIn(dir).filter((p) => /^ball\.(fmdl|model)$/i.test(fileOf(p)) && isModel(p));
+    const thumbnails = index.filesIn(index.subdir(dir, 'thumbnail') ?? `${dir}/thumbnail`).filter((p) => /\.dds$/i.test(p)).sort();
+    return {
+      number: null, badge: number, name, gearId: id, face: null, boots: null, gloves: null, fmdls,
+      ball: { dir, fmdls, listed: number != null || !found.listed, named }, portrait: thumbnails.at(-1) || null,
+    };
+  });
+  return { ...pinnedTeam('balls', 'Balls', found.root, players), missingBalls: found.missing };
 }
 
 /* ---------- kits ---------- */

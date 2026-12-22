@@ -1,5 +1,5 @@
 // settings.js — the settings panel behind the cog button in the header: the global settings (display
-// options, default models, the PES save file, the referees' folder, navigation). It's laid over the details pane, which keeps its scroll position
+// options, default models, the PES save file, the referees' and balls' folders, navigation). It's laid over the details pane, which keeps its scroll position
 // underneath, and leaves the viewport in view so changes show as they're made. Esc, the close button, a
 // click outside or the cog again closes it.
 
@@ -9,7 +9,7 @@ import { showError } from '../core/notices.js';
 import { openSave, restoreSave, exportSave, forgetSave } from '../core/save.js';
 import { DEFAULT_VERSIONS, defaultVersion, setDefaultVersion, isDefaultModel, isPreFox } from '../export/players.js';
 import { reloadForDefaults, refreshSaveLink } from './team.js';
-import { openRefereesFolder, forgetReferees } from '../open/opening.js';
+import { openPinnedFolder, forgetPinned } from '../open/opening.js';
 import { pickedBatch, canReadFolder } from '../open/gather.js';
 import { addPanel } from './panels.js';
 
@@ -103,13 +103,13 @@ function initSave() {
   );
 }
 
-/** The Referees section. opening.js writes what's open under the buttons (renderReferees). */
-function initReferees() {
-  const input = $('refereesInput');
+/** The Referees or Balls section. opening.js writes what's open under its buttons (renderPinned). */
+function initPinned(kind) {
+  const input = $(`${kind}Input`);
   input.addEventListener('change', () => {
     const batch = pickedBatch(input.files);
     input.value = '';
-    if (batch) openRefereesFolder({ name: batch.label, picked: batch });
+    if (batch) openPinnedFolder(kind, { name: batch.label, picked: batch });
   });
   // As for Open export folder…: a handle where the browser gives one it will read, which can be remembered.
   let handlesWork = true;
@@ -117,20 +117,21 @@ function initReferees() {
     if (!window.showDirectoryPicker || !handlesWork) return;
     e.preventDefault();
     let handle;
-    try { handle = await showDirectoryPicker({ id: 'referees' }); } catch { return; } // cancelled
+    try { handle = await showDirectoryPicker({ id: kind }); } catch { return; } // cancelled
     if (!await canReadFolder(handle)) {
       handlesWork = false;
       input.click();
       return;
     }
-    openRefereesFolder({ name: handle.name, handle });
+    openPinnedFolder(kind, { name: handle.name, handle });
   });
-  $('refereesForget').addEventListener('click', forgetReferees);
+  $(`${kind}Forget`).addEventListener('click', () => forgetPinned(kind));
 }
 
 export function initSettings() {
   addPanel({ panel: $('settings'), button: $('settingsButton'), close: $('settingsClose'), outsideCloses: true, onOpen: renderDefaultVersions });
   renderDefaultVersions();
   initSave();
-  initReferees();
+  initPinned('referees');
+  initPinned('balls');
 }

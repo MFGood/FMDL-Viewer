@@ -3,7 +3,7 @@
 
 import { FileIndex, normPath, dirOf, fileOf } from '../formats/aet.js';
 import { parseModelXml, resolveRelative } from '../formats/mtl.js';
-import { unwrapWesys } from '../formats/model.js';
+import { unwrapWesys } from '../formats/texture-files.js';
 
 /** Folder that files opened on their own are put under. */
 export const LOOSE = 'loose';
@@ -190,11 +190,12 @@ export const kitOfModel = (path) => listedModels.get(normPath(path).toLowerCase(
  * with glove_l / glove_r.mtl, else materials.mtl). A boots folder has no .xml: the game loads its boots.model,
  * with boots.mtl. Hair is the other exception: a face folder's hair_*.model files are always loaded, unless
  * the folder has a hair.xml, which then decides like any other .xml. They use the folder's hair.mtl, else its
- * face.mtl. Entries for the viewer's own default .model files come in `defaults`. `referees` (findReferees) names
- * the face, boots and gloves folders of referees, which aren't in a Faces, Boots or Gloves folder.
+ * face.mtl. Entries for the viewer's own default .model files come in `defaults`. `folders` ([{ face, boots, gloves,
+ * ball }]) names those folders of referees, which aren't in a Faces, Boots or Gloves folder, and of balls, which the
+ * game loads ball.model from, with ball.mtl.
  */
-export async function readModelLists(defaults = [], referees = []) {
-  const refereeFolders = (kind) => referees.map((r) => r[kind]).filter(Boolean);
+export async function readModelLists(defaults = [], folders = []) {
+  const given = (kind) => folders.map((f) => f[kind]).filter(Boolean);
   const lists = new Map(), problems = [];
   for (const xml of allPaths().filter((p) => /\.xml$/i.test(p))) {
     let entries;
@@ -213,7 +214,7 @@ export async function readModelLists(defaults = [], referees = []) {
       }
     }
   }
-  for (const dir of new Set([...faceFolders(), ...refereeFolders('face')])) {
+  for (const dir of new Set([...faceFolders(), ...given('face')])) {
     const inDir = (name) => index.real(`${dir ? `${dir}/` : ''}${name}`);
     if (!inDir('face.xml')) {
       for (const entry of compilerFaceList(dir)) {
@@ -228,18 +229,22 @@ export async function readModelLists(defaults = [], referees = []) {
   }
   const add = (entry) => { if (!lists.has(entry.path.toLowerCase())) lists.set(entry.path.toLowerCase(), { ...entry, xml: null }); };
   defaults.forEach(add);
-  for (const dir of [...gearFolders('boots'), ...refereeFolders('boots')]) {
+  for (const dir of [...gearFolders('boots'), ...given('boots')]) {
     const inDir = (name) => index.real(`${dir}/${name}`);
     const path = inDir('boots.model');
     if (path) add({ path, mtl: inDir('boots.mtl') || inDir('materials.mtl'), type: 'boots' });
   }
-  for (const dir of [...gearFolders('gloves'), ...refereeFolders('gloves')]) {
+  for (const dir of [...gearFolders('gloves'), ...given('gloves')]) {
     const inDir = (name) => index.real(`${dir}/${name}`);
     if (inDir('glove.xml')) continue;
     for (const side of ['l', 'r']) {
       const path = inDir(`glove_${side}.model`);
       if (path) add({ path, mtl: inDir(`glove_${side}.mtl`) || inDir('materials.mtl'), type: `glove${side.toUpperCase()}` });
     }
+  }
+  for (const dir of given('ball')) {
+    const path = index.real(`${dir}/ball.model`);
+    if (path) add({ path, mtl: index.real(`${dir}/ball.mtl`), type: 'ball' });
   }
   listedModels = lists;
   return problems;

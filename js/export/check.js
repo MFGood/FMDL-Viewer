@@ -8,7 +8,7 @@ import { state } from '../core/state.js';
 import { dirOf, fileOf, parseKitName, kitLabel, kitSort } from '../formats/aet.js';
 import { readDds, readFtex } from '../formats/texture-files.js';
 import { readModels } from '../viewer.js';
-import { playerTitle, twoDigits, usesSkin } from './players.js';
+import { playerTitle, shownNumber, twoDigits, usesSkin } from './players.js';
 import { texturePath } from './texture-lookup.js';
 import { isPlaceholder } from '../scene/materials.js';
 import { displayPositions, offWeightCount } from '../scene/geometry.js';
@@ -32,7 +32,7 @@ async function textureProblem(path) {
   if (!/\.(dds|ftex)$/i.test(path)) return null;
   try {
     const buffer = await readFile(path);
-    const image = /\.ftex$/i.test(path) ? await readFtex(buffer) : readDds(buffer);
+    const image = /\.ftex$/i.test(path) ? await readFtex(buffer) : await readDds(buffer);
     if (!isPowerOfTwo(image.width) || !isPowerOfTwo(image.height)) {
       return { level: 'warn', text: `${shortPath(path)} is ${image.width}×${image.height}, which isn't a power of two` };
     }
@@ -88,10 +88,29 @@ async function checkModels(paths, player, items, seen) {
   if (stray) items.push({ level: 'warn', text: `${plural(stray, 'stray piece')} of geometry well away from the rest of the model` });
 }
 
+// The balls compiler's limits: balls in the list, and characters in a ball's name.
+const MAX_BALLS = 50, MAX_BALL_NAME = 135;
+
+/** What's wrong with a ball's folder, besides its model. */
+function checkBall({ ball, name, portrait }) {
+  const items = [];
+  if (!ball.listed) items.push({ level: 'note', text: "Not in balls_list.txt, so the balls compiler leaves it out" });
+  if (!ball.named) items.push({ level: 'warn', text: 'No name.txt with a name for the game to show' });
+  else if (name.length > MAX_BALL_NAME) items.push({ level: 'warn', text: `The name is ${name.length} characters long, and can be up to ${MAX_BALL_NAME}` });
+  if (!portrait) items.push({ level: 'warn', text: 'No .dds in a thumbnail folder' });
+  if (!ball.fmdls.length) items.push({ level: 'error', text: 'No ball.fmdl or ball.model' });
+  return items;
+}
+
 /** The findings that aren't about any one player: the note, the logo, the kits and their configs. */
 function checkTeam(aet) {
   const items = [];
-  if (aet.referees) return items; // they have none of these
+  if (aet.kind === 'balls') {
+    for (const id of aet.missingBalls) items.push({ level: 'error', text: `balls_list.txt has ${id}, but there's no folder of that name, so the balls compiler skips it` });
+    const listed = aet.players.filter((p) => p.badge != null).length;
+    if (listed > MAX_BALLS) items.push({ level: 'error', text: `balls_list.txt has ${listed} balls, and PES takes up to ${MAX_BALLS}` });
+  }
+  if (aet.kind) return items; // they have none of the rest
   if (!aet.notePath) items.push({ level: 'warn', text: 'No team note (.txt) next to the export\'s folders' });
   else if (!aet.teamName) items.push({ level: 'warn', text: `${fileOf(aet.notePath)} has no "Team:" line` });
   else if (!aet.teamColors?.length) items.push({ level: 'note', text: `${fileOf(aet.notePath)} lists no colors under "Team Colours:"` });
@@ -142,15 +161,16 @@ export async function checkExport(progress = () => {}) {
     const title = playerTitle(player);
     progress(`Checking ${title} (${i + 1} of ${aet.players.length})…`);
     const items = [];
-    if (player.number == null && player.gearId) {
+    if (player.ball) items.push(...checkBall(player));
+    else if (player.number == null && player.gearId) {
       items.push({ level: 'warn', text: `ID ${player.gearId} fits no roster slot: IDs ending in 25, 50, 75 or 00 don't go with a player` });
     }
-    if (aet.referees && !player.face) items.push({ level: 'error', text: "No face folder, which the refs compiler won't go on without" });
-    if (!player.fmdls.length) items.push({ level: 'note', text: player.portrait ? 'Only a portrait, no models' : 'No models' });
+    if (aet.kind === 'referees' && !player.face) items.push({ level: 'error', text: "No face folder, which the refs compiler won't go on without" });
+    if (!player.fmdls.length && !player.ball) items.push({ level: 'note', text: player.portrait ? 'Only a portrait, no models' : 'No models' });
     else if (player.number != null && !player.portrait) items.push({ level: 'note', text: 'No portrait' });
     items.push(...unloadedModels(player));
     if (player.fmdls.length) await checkModels(player.fmdls, player, items, seen);
-    const number = player.number != null ? `${twoDigits(player.number)} · ` : '';
+    const number = shownNumber(player) != null ? `${twoDigits(shownNumber(player))} · ` : '';
     groups.push({ title: `${number}${title}`, player, items });
   }
   if (aet.collars.length) {
