@@ -21,7 +21,7 @@ To access a static hosted version of the tool, go to <https://mfgood.github.io/F
 - **Referees:** open the 4cc refs compiler's `refs_to_add` folder under Referees in the settings, and its referees are listed as a team, Referees, at the top of the team list, whatever export is open. The folder is remembered between visits, like the last export folder.
 - **Balls:** open the 4cc balls compiler's folder under Balls in the settings, and its balls are listed as a team, Balls, below Referees in the team list, in the order of `balls_list.txt` with their names from `name.txt`. They come from `Balls_fmdl` or `Balls_mtl`, by `fox_mode` in `settings.txt`. Remembered between visits too.
 - **Export check:** **Check export** looks the open export over for problems and lists them per player: models that don't read, textures that are missing or unreadable or aren't a power of two in size, vertex weights that don't add up to 1, stray geometry, model names the game won't load, gear IDs with no roster slot, and a missing note, logo or kit config. **Copy report** copies the list as text.
-- **Capture:** the camera button saves a PNG of the player shown, a turntable GIF of them, or a team grid of every player with a first tile for the cup name (you type it in), the team's logo and name, and its colors (from the note's "Team Colours", else the save). Pictures take the view's angle and are framed to fit, at the size you pick, over a transparent, viewport, custom or team-color background.
+- **Capture:** the camera button saves a PNG of the player shown, a GIF or MP4 of the animation they're playing, a turntable GIF of them, or a team grid of every player with a first tile for the cup name (you type it in), the team's logo and name, and its colors (from the note's "Team Colours", else the save). Players and their animations are saved as a crop you drag and resize over the viewport shows them, at its size on screen, 2 or 3 times that, or a size you type in; turntables and grids take the view's angle and are framed to fit. They go over a transparent, viewport, custom or team-color background. Animations are saved from start to finish.
 - **Save files:** load a PES 15–21 save under Save file in the settings, or drop it on the window (a file without an extension is tried as a save first); it's kept in the browser. An open export is matched to its team in the save, and its players then use their names, body shapes and skin colors from the save (edits are written back to the copy kept in the browser, and **Export** downloads it). The default body also shows and hides pieces the way the game does for FPC setups. A PES 15–17 save goes with Pre-Fox exports and a PES 18–21 save with Fox ones.
 - **Display options:**
   - Normal, specular and roughness maps, when a material names them
@@ -97,7 +97,7 @@ js/
     navigation.js          the view, mouse / touch navigation (Blender and classic), smooth view moves
     framing.js             framing the model, stray meshes
     keyboard-camera.js     arrow keys and Blender-style view keys
-    capture.js             pictures for saving: fitted to the view's angle at any size, turntables, GIFs (gifenc)
+    capture.js             pictures for saving: fitted to the view's angle at any size, turntables, the animation through a crop, GIFs (gifenc) and MP4s (mp4-muxer)
   animation/
     quat.js                vector / quaternion helpers
     run-cycle.js           procedural run cycle on the PES skeleton
@@ -115,7 +115,8 @@ js/
     body-shape.js          the Body shape sliders
     face-editor.js         the Face section and the face editor
     panels.js              the panels over the details pane (settings, capture, export check), one open at a time
-    capture.js             the Capture panel: player PNG, turntable GIF, team grid
+    capture.js             the Capture panel: player PNG, animation GIF / MP4, turntable GIF, team grid
+    crop.js                the crop over the viewport for player PNGs and animation GIFs and MP4s
     team-grid.js           the team grid and its first tile (cup, logo, team name and colors)
     check.js               the Export check panel
   open/
@@ -137,7 +138,8 @@ research/helper-bones/     the script that reads the helper-bone drivers out of 
 
 - [three.js](https://threejs.org) 0.160 (MIT), loaded from jsDelivr.
 - [JSZip](https://stuk.github.io/jszip/) 3.10 (MIT), loaded from cdnjs the first time a .zip is opened.
-- [gifenc](https://github.com/mattdesl/gifenc) 1.0.3 (MIT), loaded from jsDelivr the first time a turntable GIF is made.
+- [gifenc](https://github.com/mattdesl/gifenc) 1.0.3 (MIT), loaded from jsDelivr the first time a GIF is made.
+- [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) 5.2.2 (MIT), loaded from jsDelivr the first time an MP4 is made.
 - 7-Zip 24.09 via [7z-wasm](https://github.com/use-strict/7z-wasm) (LGPL; RAR decoding under the unRAR
   license restriction), in `vendor/7zip/`.
 - The model and texture parsing and the PES skeleton data are ported from

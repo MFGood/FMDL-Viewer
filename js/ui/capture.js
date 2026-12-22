@@ -1,20 +1,23 @@
-// capture.js — the Capture panel (the camera button in the header): save a PNG of the player shown, a
-// turntable GIF of them, or a PNG grid of the whole team with a first tile for the team and the cup. Pictures
-// take the view's angle and are framed to fit; the settings are remembered in the browser.
+// capture.js — the Capture panel (the camera button in the header): save a PNG of the player shown, a GIF or MP4
+// of the animation they're playing, a turntable GIF of them, or a PNG grid of the whole team with a first tile for
+// the team and the cup. The player and their animation are saved as the crop over the viewport (crop.js) shows them;
+// the others take the view's angle and are framed to fit. The settings are remembered in the browser.
 
 import { $, buttonRow, el } from '../core/dom.js';
 import { state } from '../core/state.js';
 import { showError } from '../core/notices.js';
-import { capturePicture, turntableFrames, encodeGif } from '../scene/capture.js';
+import { cropPicture, shownPart, turntableFrames, animationFrames, animationFrameCount, encodeGif, encodeMp4 } from '../scene/capture.js';
 import { stage } from '../scene/stage.js';
 import { teamGrid, gridPlayers } from './team-grid.js';
 import { addPanel } from './panels.js';
+import { initCrop, updateCrop, resetCrop, fitCrop, setCropSize, setCropScale, cropRect, cropSize, cropScale } from './crop.js';
+import { running, animationSeconds } from '../animation/rig.js';
 
 const MODES = {
-  player: { label: 'Player', size: [1024, 1536], backgrounds: ['transparent', 'viewport', 'custom'], save: 'Save PNG',
-    note: 'What\'s shown now, framed to fit at the view\'s angle.' },
-  turntable: { label: 'Turntable', size: [480, 720], backgrounds: ['viewport', 'custom'], save: 'Save GIF',
-    note: 'One turn around what\'s shown, starting from the view\'s angle. GIFs can\'t be partly see-through, so it goes on a background.' },
+  player: { label: 'Player', backgrounds: ['transparent', 'viewport', 'custom'], save: 'Save PNG',
+    note: 'What the crop over the view shows, without the grid. Drag the crop to move it, a corner to resize it or an edge to change its shape.' },
+  turntable: { label: 'Turntable', size: [480, 720], backgrounds: ['viewport', 'transparent', 'custom'], save: 'Save GIF',
+    note: 'One turn around what\'s shown, starting from the view\'s angle. GIFs have no soft edges over a transparent background, so those come out hard.' },
   grid: { label: 'Team grid', size: [400, 600], backgrounds: ['team', 'transparent', 'custom'], save: 'Save grid',
     note: 'Every player with models, in the kit shown now and from the view\'s angle, after a tile with the cup name and the team\'s logo, name and colors.' },
 };
@@ -28,6 +31,7 @@ const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(v
 
 const settings = {
   mode: 'player', sizes: {}, backgrounds: {}, seconds: 3, fps: 20, color: '#202624', cup: '', columns: null,
+  animationFps: 30, crop: null,
   ...read(STORAGE_KEY, {}),
 };
 const remember = () => write(STORAGE_KEY, settings);
@@ -70,9 +74,9 @@ function render() {
     label: m.label, on: id === mode, onClick: () => { settings.mode = id; remember(); render(); if (id === 'grid' && !settings.cup) $('captureCup').focus(); },
   })));
   $('captureModeNote').textContent = spec.note;
-  const [width, height] = sizeOf(mode);
-  $('captureWidth').value = width;
-  $('captureHeight').value = height;
+  if (mode === 'player') renderCropSize();
+  else [$('captureWidth').value, $('captureHeight').value] = sizeOf(mode);
+  $('captureCrop').hidden = mode !== 'player';
   $('captureSizeLabel').textContent = mode === 'grid' ? 'Tile size' : 'Size';
   $('captureMotion').hidden = mode !== 'turntable';
   $('captureSeconds').value = settings.seconds;
@@ -95,8 +99,91 @@ function render() {
     $('captureColorsNote').textContent = `Team colors, ${from}`;
   }
   $('captureSave').textContent = spec.save;
+  $('captureAnimation').hidden = mode !== 'player';
+  $('captureAnimFps').value = settings.animationFps;
+  renderAnimationNote();
+  $('captureAnimProgress').textContent = '';
   renderAvailability();
 }
+
+// ---------------------------------------------------------------- the crop's size
+
+const SCALES = [1, 2, 3];
+let notedSize = ''; // what the size was last written for
+
+function renderCropSize() {
+  const size = cropSize(), scale = cropScale();
+  notedSize = `${size} ${scale}`;
+  [$('captureWidth').value, $('captureHeight').value] = size;
+  buttonRow($('captureScales'), SCALES.map((n) => ({
+    label: `${n}×`, title: n === 1 ? 'The crop\'s size on screen' : `${n} times the crop's size on screen`, on: scale === n, onClick: () => setCropScale(n),
+  })));
+}
+
+function fitToPlayer() {
+  const part = shownPart();
+  if (part) fitCrop(part);
+}
+
+// ---------------------------------------------------------------- the animation
+
+function readAnimationSettings() {
+  settings.animationFps = Math.min(60, Math.max(5, Math.round(+$('captureAnimFps').value || 30)));
+  remember();
+  $('captureAnimFps').value = settings.animationFps;
+  renderAnimationNote();
+}
+
+/** Whether there's an animation to save now. */
+const animated = () => running() && state.meshObjects.some((m) => m.shown);
+
+let notedAnimation = ''; // what the note was last written for
+
+function renderAnimationNote() {
+  const on = animated(), fps = settings.animationFps;
+  notedAnimation = `${on} ${animationSeconds()}`;
+  $('captureAnimNote').textContent = !on ? 'Turn on an animation in the Animation tab to save it.'
+    : `The animation from start to finish (${animationSeconds().toFixed(1)} s, ${animationFrameCount(fps)} frames), inside the crop.`
+      + (backgroundOf('player') === 'transparent' ? ' Over a transparent background GIFs have hard edges, and MP4s, which can\'t be see-through, get the viewport\'s color.' : '');
+  $('captureAnimSettings').hidden = !on;
+  for (const id of ['captureGif', 'captureMp4']) $(id).disabled = busy || !on;
+}
+
+/** Keep the crop over the viewport, and the note, in step with the panel, the window and the animation. Runs every frame. */
+export function updateCapture() {
+  const open = !$('capture').hidden && settings.mode === 'player';
+  if (open && notedAnimation !== `${animated()} ${animationSeconds()}`) renderAnimationNote();
+  updateCrop(open);
+  const typing = [$('captureWidth'), $('captureHeight')].includes(document.activeElement);
+  if (open && !typing && notedSize !== `${cropSize()} ${cropScale()}`) renderCropSize();
+}
+
+async function saveAnimation(type) {
+  if (busy || !animated()) return;
+  readAnimationSettings();
+  const [width, height] = cropSize(), crop = cropRect();
+  const fps = type === 'gif' ? Math.min(50, settings.animationFps) : settings.animationFps; // browsers slow GIFs down past 50
+  const total = animationFrameCount(fps), note = $('captureAnimProgress');
+  const progress = (n) => { note.textContent = `Frame ${n} of ${total}…`; };
+  const background = backgroundColor() || (type === 'gif' ? null : getComputedStyle(stage).backgroundColor), name = fileName('animation', type);
+  busy = true;
+  renderAvailability();
+  renderAnimationNote();
+  note.textContent = 'Working…';
+  try {
+    const frames = animationFrames({ width, height, background, fps, crop });
+    download(await (type === 'gif' ? encodeGif(frames, fps, progress, !background) : encodeMp4(frames, { width, height, fps }, progress)), name);
+    note.textContent = 'Saved.';
+  } catch (e) {
+    note.textContent = '';
+    showError(`Couldn't capture: ${e.message}`);
+  }
+  busy = false;
+  renderAvailability();
+  renderAnimationNote();
+}
+
+// ---------------------------------------------------------------- saving
 
 /** Why there's nothing to capture in this mode now, or null. */
 function unavailable() {
@@ -114,6 +201,7 @@ function renderAvailability(note = '') {
 const clampSize = (v) => Math.min(4096, Math.max(64, Math.round(+v || 0)));
 
 function readSize() {
+  if (settings.mode === 'player') return cropSize(); // the crop keeps its own
   const size = [clampSize($('captureWidth').value), clampSize($('captureHeight').value)];
   settings.sizes[settings.mode] = size;
   remember();
@@ -160,17 +248,18 @@ async function save() {
   }
   busy = true;
   renderAvailability('Working…');
+  renderAnimationNote();
   const progress = (message) => { $('captureNote').textContent = message; };
   try {
     if (mode === 'player') {
-      download(await pngOf(capturePicture({ width, height, background: backgroundColor() })), fileName('', 'png'));
+      download(await pngOf(cropPicture({ width, height, background: backgroundColor(), crop: cropRect() })), fileName('', 'png'));
     } else if (mode === 'turntable') {
       const seconds = Math.min(20, Math.max(1, +$('captureSeconds').value || 3)), fps = Math.min(50, Math.max(5, Math.round(+$('captureFps').value || 20)));
       Object.assign(settings, { seconds, fps });
       remember();
       const total = Math.max(2, Math.round(seconds * fps));
-      const frames = turntableFrames({ width, height, background: backgroundColor(), seconds, fps });
-      download(await encodeGif(frames, fps, (n) => progress(`Frame ${n} of ${total}…`)), fileName('turntable', 'gif'));
+      const background = backgroundColor(), frames = turntableFrames({ width, height, background, seconds, fps });
+      download(await encodeGif(frames, fps, (n) => progress(`Frame ${n} of ${total}…`), !background), fileName('turntable', 'gif'));
     } else {
       const columns = Math.round(+$('captureColumns').value) || null;
       settings.columns = columns;
@@ -188,12 +277,26 @@ async function save() {
     renderAvailability();
     showError(`Couldn't capture: ${e.message}`);
   }
+  renderAnimationNote();
 }
 
 export function initCapture() {
-  addPanel({ panel: $('capture'), button: $('captureButton'), close: $('captureClose'), onOpen: render });
+  addPanel({ panel: $('capture'), button: $('captureButton'), close: $('captureClose'), onOpen: () => { render(); $('main').scrollTop = 0; } }); // it's under the viewport on phones
   $('captureSave').addEventListener('click', save);
-  for (const id of ['captureWidth', 'captureHeight']) $(id).addEventListener('change', readSize);
+  $('captureGif').addEventListener('click', () => saveAnimation('gif'));
+  $('captureMp4').addEventListener('click', () => saveAnimation('mp4'));
+  $('captureCropReset').addEventListener('click', resetCrop);
+  $('captureCropFit').addEventListener('click', fitToPlayer);
+  $('captureAnimFps').addEventListener('change', readAnimationSettings);
+  initCrop({
+    start: settings.crop,
+    changed: (crop) => { settings.crop = crop; remember(); },
+  });
+  for (const id of ['captureWidth', 'captureHeight']) $(id).addEventListener('change', () => {
+    if (settings.mode !== 'player') { readSize(); return; }
+    setCropSize($('captureWidth').value, $('captureHeight').value);
+    renderCropSize();
+  });
   $('captureColor').addEventListener('input', () => { settings.color = $('captureColor').value; remember(); });
   for (const id of ['captureColor1', 'captureColor2']) $(id).addEventListener('input', keepTeamColors);
   $('captureCup').addEventListener('input', () => {

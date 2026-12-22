@@ -21,7 +21,7 @@ import {
 import { renderTeam, playablePlayers, stepPlayer, reloadForDefaults } from './ui/team.js';
 import { renderPlayerPanel } from './ui/details.js';
 import { initSettings, loadSave } from './ui/settings.js';
-import { initCapture } from './ui/capture.js';
+import { initCapture, updateCapture } from './ui/capture.js';
 import { initCheck } from './ui/check.js';
 import { initTabs } from './ui/tabs.js';
 import { initAnimationPicker } from './ui/animation.js';
@@ -193,6 +193,7 @@ function loop() {
   updateUvAnimations(now);
   if (running()) poseRun(now);
   if (rigged()) followRig(currentRig());
+  updateCapture();
   render();
   requestAnimationFrame(loop);
 }

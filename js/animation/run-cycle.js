@@ -33,12 +33,13 @@ const THIGH = [[0, -0.55], [0.12, -0.38], [0.27, 0.05], [0.42, 0.72], [0.52, 0.8
 const KNEE = [[0, 0.12], [0.12, 1.35], [0.27, 2.05], [0.42, 1.75], [0.52, 1.45], [0.64, 0.55], [0.72, 0.28], [0.86, 0.5]];
 const LAND = 0.72, STANCE = 1 - LAND; // on the ground from LAND to toe-off at 1 (= 0)
 
+export const PERIOD = 0.74; // seconds per stride (both legs)
+
 /**
  * Pose at time t (seconds) for skeleton `sk` = { name: { parent, pos:[x,y,z] } }.
  * Returns { local: Map(name -> quaternion [x,y,z,w] relative to parent), hipOffset: [x,y,z] }.
  */
 export function runPose(t, sk) {
-  const PERIOD = 0.74; // seconds per stride (both legs)
   const cyc = ((t / PERIOD) % 1 + 1) % 1;
   const now = poseAt(cyc, sk);
   const table = heightTable(sk), f = cyc * table.length, i = Math.floor(f) % table.length;

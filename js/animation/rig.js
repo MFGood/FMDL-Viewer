@@ -8,7 +8,7 @@ import { fetchAsset } from '../core/files.js';
 import { options } from '../core/options.js';
 import { state } from '../core/state.js';
 import { scene } from '../scene/stage.js';
-import { runPose } from './run-cycle.js';
+import { runPose, PERIOD } from './run-cycle.js';
 import { parseAnim, ganiClip, parseEmote, withHands, withTurns, clipPose, clipDuration, CLIP_HANDS } from './clip.js';
 import { personalTurns } from './personalize.js';
 import { helperBoneMatrices } from './helper-bones.js';
@@ -36,6 +36,9 @@ export const currentAnimation = () => animation;
 
 /** The playing clip's length and running speed: { seconds, frames, fps, kmh }, or null for the run cycle. */
 export const currentClipInfo = () => clip && { seconds: clipDuration(clip), frames: clip.frames, fps: clip.fps, kmh: clip.kmh };
+
+/** How long the animation takes from start to finish, in seconds: the clip, or one stride of the run cycle. */
+export const animationSeconds = () => (clip ? clipDuration(clip) : PERIOD);
 
 /**
  * The clips that come with the viewer, by category: { category: [path under CLIP_FOLDER, …] } (its clips.json).
@@ -253,12 +256,15 @@ export function applySkinWeights() {
   }
 }
 
-/** Pose the rig at time t (seconds), or at rest while the animation is off; then give it the body shape. */
-export function poseRun(t) {
+/**
+ * Pose the rig at time t (seconds), or at rest while the animation is off; then give it the body shape. t is on the
+ * clock the animation plays by, or with `fromStart`, counted from the animation's own start.
+ */
+export function poseRun(t, fromStart = false) {
   for (const bone of rig.order) bone.matrixAutoUpdate = true; // the shape and helpers of the last pose go
   if (options.run) {
-    if (clip && clipStart == null) clipStart = t;
-    const { local, hipOffset } = clip ? clipPose(clip, t - clipStart, skeleton) : runPose(t, skeleton);
+    if (clip && clipStart == null && !fromStart) clipStart = t;
+    const { local, hipOffset } = clip ? clipPose(clip, fromStart ? t : t - clipStart, skeleton) : runPose(t, skeleton);
     for (const [name, q] of local) rig.bones.get(name)?.quaternion.set(q[0], q[1], q[2], q[3]);
     const hip = rig.bones.get('dsk_hip');
     if (hip) hip.position.copy(rig.rest.get(hip)).add(new THREE.Vector3(...hipOffset));

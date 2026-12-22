@@ -1,13 +1,15 @@
 // capture.js — pictures of what's shown, for saving: the model framed to fit at the view's angle, drawn at any
 // size without the grid, bounding boxes or bones, over a transparent or colored background; turntables of it
-// turning once around; and GIFs of those (gifenc, loaded the first time one is made).
+// turning once around; the animation playing, through a crop of the view; and GIFs (gifenc) and MP4s (the browser's
+// own H.264 encoder and mp4-muxer) of those, each library loaded the first time one is made.
 
 import * as THREE from 'three';
-import { renderFrame } from './stage.js';
+import { renderFrame, render, stage, camera } from './stage.js';
+import { state } from '../core/state.js';
 import { FOV, view } from './navigation.js';
 import { framedBox } from './framing.js';
 import { updateUvAnimations } from './materials.js';
-import { running, poseRun } from '../animation/rig.js';
+import { running, poseRun, animationSeconds, currentAnimation } from '../animation/rig.js';
 
 const HALF_TAN = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
 const FILL = 0.92; // of the picture's width or height the model may take up
@@ -144,22 +146,127 @@ export async function* turntableFrames({ width, height, background, seconds, fps
     const t = i / fps;
     updateUvAnimations(t);
     if (running()) poseRun(t);
-    yield onBackground(renderFrame(cameraAt(box, angle, aspect, reach, new THREE.Vector3(0, lift, 0)), width, height), background);
+    const frame = renderFrame(cameraAt(box, angle, aspect, reach, new THREE.Vector3(0, lift, 0)), width, height);
+    render(); // or the viewport is blank until the next one
+    yield onBackground(frame, background);
     await new Promise(requestAnimationFrame); // let the page breathe (and show progress) between frames
   }
 }
 
-/** Encode canvases into a looping GIF, `fps` frames a second, each with its own palette. Resolves to a Blob. */
-export async function encodeGif(frames, fps, progress = () => {}) {
+/** A camera like the view's now that sees only `crop` ({ x, y, width, height } in the stage's CSS pixels) of it, for a picture of width × height. */
+function cropCamera(crop, width, height) {
+  const cam = camera.clone().clear(); // without a copy of the key light it carries
+  const sx = width / crop.width, sy = height / crop.height;
+  cam.setViewOffset(stage.clientWidth * sx, stage.clientHeight * sy, crop.x * sx, crop.y * sy, width, height);
+  return cam;
+}
+
+/** A picture of what `crop` of the view shows now (as cropCamera takes it): a canvas. */
+export function cropPicture({ width, height, background = null, crop }) {
+  shownBox(); // or its error
+  return onBackground(renderFrame(cropCamera(crop, width, height), width, height), background);
+}
+
+/** The part of the view what's shown takes up, with a little room round it: { x, y, width, height } in the stage's CSS pixels, or null. */
+export function shownPart() {
+  const W = stage.clientWidth, H = stage.clientHeight;
+  const b = drawnBounds(renderFrame(cropCamera({ x: 0, y: 0, width: W, height: H }, W, H), W, H));
+  if (!b) return null;
+  const room = 0.04 * Math.max(b.maxX - b.minX, b.maxY - b.minY);
+  const x = Math.max(0, b.minX - room), y = Math.max(0, b.minY - room);
+  return { x, y, width: Math.min(W, b.maxX + room) - x, height: Math.min(H, b.maxY + room) - y };
+}
+
+/** How many frames the playing animation takes at `fps`. */
+export const animationFrameCount = (fps) => Math.max(2, Math.round(animationSeconds() * fps));
+
+/**
+ * Frames of the playing animation from start to finish, seen as the view is now through `crop` ({ x, y, width,
+ * height } in the stage's CSS pixels): yields one canvas per frame. The view can be moved meanwhile.
+ */
+export async function* animationFrames({ width, height, background, fps, crop }) {
+  shownBox(); // or its error
+  const seconds = animationSeconds(), count = animationFrameCount(fps), playing = currentAnimation(), model = state.models[0];
+  const cam = cropCamera(crop, width, height);
+  for (let i = 0; i < count; i++) {
+    if (!running() || currentAnimation() !== playing || state.models[0] !== model) throw new Error('the player or animation changed');
+    // Spread evenly over the animation, so the last frame leads back into the first.
+    const t = (i / count) * seconds;
+    updateUvAnimations(t);
+    poseRun(t, true);
+    const frame = renderFrame(cam, width, height);
+    render(); // or the viewport is blank until the next one
+    yield onBackground(frame, background);
+    await new Promise(requestAnimationFrame);
+  }
+}
+
+/**
+ * Encode canvases into a looping GIF, `fps` frames a second, each with its own palette. With `transparent`, what's
+ * see-through in them stays so; a GIF's pixels are either see-through or not, so soft edges become hard ones.
+ * Resolves to a Blob.
+ */
+export async function encodeGif(frames, fps, progress = () => {}, transparent = false) {
   const { GIFEncoder, quantize, applyPalette } = await import('gifenc');
-  const gif = GIFEncoder(), delay = Math.round(1000 / fps);
+  const gif = GIFEncoder();
+  const at = (i) => Math.round((i * 100) / fps) * 10; // GIFs time frames in 1/100 s: round each one's start, so the length stays right
   let n = 0;
   for await (const frame of frames) {
     const { data, width, height } = frame.getContext('2d').getImageData(0, 0, frame.width, frame.height);
-    const palette = quantize(data, 256);
-    gif.writeFrame(applyPalette(data, palette), width, height, { palette, delay });
+    const delay = at(n + 1) - at(n);
+    if (transparent) {
+      // Colors for the solid pixels only, then one more entry that stands for see-through.
+      const solid = new Uint32Array(data.buffer).filter((_, i) => data[i * 4 + 3] >= 128);
+      const palette = solid.length ? quantize(new Uint8Array(solid.buffer), 255) : [[0, 0, 0]];
+      const indexed = applyPalette(data, palette), clear = palette.length;
+      for (let i = 0; i < indexed.length; i++) if (data[i * 4 + 3] < 128) indexed[i] = clear;
+      gif.writeFrame(indexed, width, height, { palette: [...palette, [0, 0, 0]], delay, transparent: true, transparentIndex: clear, dispose: 2 }); // 2: clear it before the next frame
+    } else {
+      const palette = quantize(data, 256);
+      gif.writeFrame(applyPalette(data, palette), width, height, { palette, delay });
+    }
     progress(++n);
   }
   gif.finish();
   return new Blob([gif.bytes()], { type: 'image/gif' });
+}
+
+// H.264 profiles and levels to try, the most widely played first: High 4.2, 5.1 and 6.0, then Main and Baseline.
+const H264 = ['avc1.64002a', 'avc1.640033', 'avc1.64003c', 'avc1.4d0033', 'avc1.420033'];
+
+/** The browser's H.264 encoder settings for this picture, or an error if it has none. */
+async function h264Config(width, height, fps) {
+  if (window.VideoEncoder) {
+    const bitrate = Math.round(Math.min(60e6, Math.max(2e6, width * height * fps * 0.25)));
+    for (const codec of H264) {
+      const config = { codec, width, height, framerate: fps, bitrate, avc: { format: 'avc' } };
+      try { if ((await VideoEncoder.isConfigSupported(config)).supported) return config; } catch {}
+    }
+  }
+  throw new Error(`this browser can't make a ${width} × ${height} MP4. Try a smaller size, a GIF, or a current Chrome or Edge`);
+}
+
+/** Encode canvases of width × height (both even) into an MP4 (H.264), `fps` frames a second. Resolves to a Blob. */
+export async function encodeMp4(frames, { width, height, fps }, progress = () => {}) {
+  const config = await h264Config(width, height, fps);
+  const { Muxer, ArrayBufferTarget } = await import('mp4-muxer');
+  const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width, height, frameRate: fps }, fastStart: 'in-memory' });
+  let failed = null, n = 0;
+  const encoder = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => { failed = e; } });
+  try {
+    encoder.configure(config);
+    const at = (i) => Math.round((i * 1e6) / fps);
+    for await (const canvas of frames) {
+      while (encoder.encodeQueueSize > 4 && !failed) await new Promise((resolve) => setTimeout(resolve, 5));
+      if (failed) throw failed;
+      const frame = new VideoFrame(canvas, { timestamp: at(n), duration: at(n + 1) - at(n), alpha: 'discard' });
+      encoder.encode(frame, { keyFrame: n % (fps * 2) === 0 });
+      frame.close();
+      progress(++n);
+    }
+    await encoder.flush();
+    if (failed) throw failed;
+  } finally { if (encoder.state !== 'closed') encoder.close(); }
+  muxer.finalize();
+  return new Blob([muxer.target.buffer], { type: 'video/mp4' });
 }

@@ -759,7 +759,51 @@ button.player:hover {
   width: 100%;
   height: 100%;
   touch-action: none;
+  cursor: var(--crop-cursor, auto);
 }
+
+/* The crop the Capture panel's Player tab saves: drawn over the viewport, with the pointer handled on the stage (crop.js). */
+#crop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#cropBox {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid #fff;
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / .6);
+}
+
+#cropLabel {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / .65);
+  color: #fff;
+  font: 12px var(--mono);
+  white-space: nowrap;
+}
+
+#cropBox i {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  margin: -5px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / .5);
+}
+
+#cropBox :is(.nw, .n, .ne) { top: 0; }
+#cropBox :is(.sw, .s, .se) { bottom: 0; }
+#cropBox :is(.nw, .w, .sw) { left: 0; }
+#cropBox :is(.ne, .e, .se) { right: 0; }
+#cropBox :is(.n, .s) { left: 50%; }
+#cropBox :is(.e, .w) { top: 50%; }
 
 #drop {
   position: absolute;
@@ -854,6 +898,15 @@ button.player:hover {
     position: fixed;
     z-index: 3;
     border-left: 0;
+  }
+  /* Under the viewport, not over it, so the view can be turned and the crop dragged. */
+  #capture {
+    position: absolute;
+    grid-column: 1 / -1;
+    grid-row: 2 / -1;
+    z-index: 1;
+    border-left: 0;
+    border-top: 1px solid var(--line);
   }
 }
 
@@ -994,6 +1047,13 @@ label.field input[aria-invalid="true"] {
 #captureSave {
   width: 100%;
   margin-bottom: 6px;
+}
+
+.capture-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 8px 0 6px;
 }
 
 /* export check */
