@@ -126,8 +126,8 @@ export const CLIP_HANDS = '', OPEN_HANDS = 'open';
 
 /**
  * The clip with hand poses from hands.json ({ poses: { name: left-hand pose }, clips: { path: { l, r } } }), where
- * each hand's records are [start frame, end frame, pose name]: the hand takes each pose from its start, blending
- * from the one before while their frames overlap, and holds the last. `choice` is CLIP_HANDS (the game's
+ * each hand's records are [start frame, end frame, pose name]: the hand holds each pose over its frames, blending
+ * to the next across the gap between them (or while their frames overlap), and holds the last. `choice` is CLIP_HANDS (the game's
  * records for the clip, or DEFAULT_HAND_POSE without any), OPEN_HANDS (none) or a pose held throughout.
  */
 export function withHands(clip, hands, path, choice = CLIP_HANDS) {
@@ -154,14 +154,17 @@ function under(sk, bone, top) {
   return false;
 }
 
-/** A hand's pose (Map bone -> local rotation) at frame f, or null before it has any. */
+/** A hand's pose (Map bone -> local rotation) at frame f, or null if it has none. */
 function handPose(records, f) {
-  let pose = null, end = 0;
-  for (const [start, stop, next] of records) {
-    if (start > f) break;
-    const k = pose && start < end ? Math.min(1, (f - start) / (end - start)) : 1;
-    if (!pose) pose = new Map(Object.entries(next));
-    else for (const [bone, q] of Object.entries(next)) pose.set(bone, pose.has(bone) ? qSlerp(pose.get(bone), q, k) : q);
+  if (!records.length) return null;
+  const pose = new Map(Object.entries(records[0][2]));
+  let end = records[0][1]; // of the record before
+  for (const [start, stop, next] of records.slice(1)) {
+    // From one pose's end to the next one's start, or the frames they share (within the next one's own).
+    const from = Math.min(start, end), to = Math.max(start, Math.min(end, stop));
+    if (from > f) break;
+    const k = to > from ? Math.min(1, (f - from) / (to - from)) : 1;
+    for (const [bone, q] of Object.entries(next)) pose.set(bone, pose.has(bone) ? qSlerp(pose.get(bone), q, k) : q);
     end = stop;
   }
   return pose;

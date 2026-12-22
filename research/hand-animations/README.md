@@ -75,8 +75,11 @@ feet landed about 17 cm out from the middle in a run instead of about 7 cm.
 
 **How the records play:**
 
-- A hand takes each pose from its start frame.
-- Where two records' frames overlap, it blends from the earlier pose to the later one.
+- A hand holds each pose from its start frame to its end frame.
+- Between one record's end and the next one's start (usually 2 to 12 frames), it blends from the first pose to
+  the second. This is read from the data, not the game's code: the records have no blend time, and many
+  poses last only 2 or 3 frames with gaps on both sides, like keyframes.
+- Where two records' frames overlap, it blends over the frames they share.
 - After the last record ends, it holds that pose.
 - Ends of 200, 280, 1000 or 1001 mean "to the end of the clip".
 
