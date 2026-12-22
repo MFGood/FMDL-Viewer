@@ -91,6 +91,7 @@ async function checkModels(paths, player, items, seen) {
 /** The findings that aren't about any one player: the note, the logo, the kits and their configs. */
 function checkTeam(aet) {
   const items = [];
+  if (aet.referees) return items; // they have none of these
   if (!aet.notePath) items.push({ level: 'warn', text: 'No team note (.txt) next to the export\'s folders' });
   else if (!aet.teamName) items.push({ level: 'warn', text: `${fileOf(aet.notePath)} has no "Team:" line` });
   else if (!aet.teamColors?.length) items.push({ level: 'note', text: `${fileOf(aet.notePath)} lists no colors under "Team Colours:"` });
@@ -144,6 +145,7 @@ export async function checkExport(progress = () => {}) {
     if (player.number == null && player.gearId) {
       items.push({ level: 'warn', text: `ID ${player.gearId} fits no roster slot: IDs ending in 25, 50, 75 or 00 don't go with a player` });
     }
+    if (aet.referees && !player.face) items.push({ level: 'error', text: "No face folder, which the refs compiler won't go on without" });
     if (!player.fmdls.length) items.push({ level: 'note', text: player.portrait ? 'Only a portrait, no models' : 'No models' });
     else if (player.number != null && !player.portrait) items.push({ level: 'note', text: 'No portrait' });
     items.push(...unloadedModels(player));

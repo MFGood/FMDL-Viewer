@@ -41,7 +41,8 @@ async function renderHeader() {
   $('teamName').textContent = aet.teamName || fileOf(aet.root) || 'Aesthetics export';
   const kitCount = index.textureStems(aet.kitDir).filter((t) => { const kit = parseKitName(t.stem); return kit && !kit.prefix && !kit.suffix; }).length;
   const withModels = aet.players.filter((p) => p.fmdls.length).length;
-  $('teamMeta').textContent = `${plural(aet.players.length, 'player')} · ${withModels} with models · ${plural(kitCount, 'kit')}`;
+  $('rosterHeading').textContent = aet.referees ? 'Referees' : 'Players';
+  $('teamMeta').textContent = `${plural(aet.players.length, aet.referees ? 'referee' : 'player')} · ${withModels} with models${aet.referees ? '' : ` · ${plural(kitCount, 'kit')}`}`;
 
   const crest = $('crest');
   crest.hidden = true;

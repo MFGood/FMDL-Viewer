@@ -30,11 +30,11 @@ function preFoxExport() {
 /**
  * Link the open export with a team in the save: { team } when found, { unmatched: true } when the user needs
  * to give a team ID, { wrongVersion: true } when the save is for the other generation of PES (Pre-Fox or Fox)
- * than the export's models, null without both an export and a save. Sets state.saveLink and the players' names.
+ * than the export's models, null without both an export and a save, or for the referees (who aren't in one). Sets state.saveLink and the players' names.
  */
 export function linkSaveTeam() {
   const { aet, save } = state;
-  if (!aet || !save) return setLink(null);
+  if (!aet || !save || aet.referees) return setLink(null);
   const preFox = preFoxExport();
   if (preFox != null && preFox !== preFoxSave()) return setLink({ wrongVersion: true });
   const name = norm(aet.teamName);

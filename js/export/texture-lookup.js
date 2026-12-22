@@ -6,11 +6,11 @@ import { resolveTexture, availableKits } from '../formats/aet.js';
 import { DEFAULTS, skinTexture, chosenSkin } from './players.js';
 import { ownSkinWins, customSkinTexture, saveHasCustomSkin } from './in-game.js';
 
-/** Where to look for a model's textures: its own folder, plus the export's shared folders. */
+/** Where to look for a model's textures: its own folder, plus the export's shared folders (a referee has their own Common). */
 export const lookupContext = (model) => ({
   ownDir: model.ownDir,
   kitDir: state.aet?.kitDir ?? null,
-  commonDir: state.aet?.commonDir ?? null,
+  commonDir: model.player?.commonDir ?? state.aet?.commonDir ?? null,
   bootsDir: model.player?.boots?.dir ?? null,
   glovesDir: model.player?.gloves?.dir ?? null,
 });

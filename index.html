@@ -52,7 +52,7 @@
         <button type="submit" class="btn">Use</button>
       </div>
     </form>
-    <h2 class="roster-h">Players</h2>
+    <h2 class="roster-h" id="rosterHeading">Players</h2>
     <p class="hint roster-hint control-hint"><kbd>Ctrl</kbd> + <kbd>↑</kbd> / <kbd>↓</kbd> for the previous / next player</p>
     <div class="roster" id="roster"></div>
   </aside>
@@ -268,6 +268,14 @@
         <button type="button" id="saveForget" hidden>Forget</button>
       </div>
       <p class="hint" id="saveInfo"></p>
+    </section>
+    <section>
+      <h2>Referees</h2>
+      <div class="save-file">
+        <label class="btn" for="refereesInput">Open refs_to_add folder…<input id="refereesInput" type="file" webkitdirectory multiple></label>
+        <button type="button" id="refereesForget" hidden>Forget</button>
+      </div>
+      <p class="hint" id="refereesInfo"></p>
     </section>
     <section>
       <h2>Navigation</h2>

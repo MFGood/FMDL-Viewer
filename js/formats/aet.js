@@ -235,6 +235,44 @@ export async function scanExport(index, readText, isModel = (p) => /\.fmdl$/i.te
   return out;
 }
 
+/* ---------- referees ---------- */
+
+/**
+ * The referees in a refs_to_add folder, as the 4cc refs compiler takes them: each of its subfolders is one referee,
+ * with face, boots, gloves and common folders holding their files directly. The folder can also be the compiler's
+ * own, with refs_to_add in it. `index` is of that folder's files alone. Returns { root, referees: [{ name, face, boots, gloves, common }] }, a folder that
+ * isn't there being null.
+ */
+export function findReferees(index) {
+  const top = index.subdirs('')[0] ?? '';
+  const root = index.subdir(top, 'refs_to_add') || top;
+  const referees = index.subdirs(root).map((dir) => ({
+    name: fileOf(dir), face: index.subdir(dir, 'face'), boots: index.subdir(dir, 'boots'), gloves: index.subdir(dir, 'gloves'), common: index.subdir(dir, 'common'),
+  })).filter((r) => r.face || r.boots || r.gloves);
+  referees.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+  return { root, referees };
+}
+
+/**
+ * The referees (findReferees) as a team, in the shape scanExport returns (with referees: true): each is a player without a
+ * number, named after their folder, with a Common folder of their own (commonDir).
+ */
+export function scanReferees({ root, referees }, index, isModel, listedFor) {
+  const part = (dir, kind) => dir && { dir, fmdls: gameModels([...new Set([...index.filesUnder(dir).filter(isModel), ...listedFor(dir)])], kind) };
+  const players = referees.map((r) => {
+    const face = part(r.face, 'face'), boots = part(r.boots, 'boots'), gloves = part(r.gloves, 'gloves');
+    return {
+      number: null, name: r.name, gearId: null, face, boots, gloves, commonDir: r.common,
+      portrait: (r.face && index.filesIn(r.face).find((p) => /portrait\.dds$/i.test(p))) || null,
+      fmdls: [face, boots, gloves].flatMap((p) => p?.fmdls || []),
+    };
+  });
+  return {
+    root, referees: true, teamName: 'Referees', teamId: null, teamColors: [], notePath: null, logoPath: null,
+    kitDir: null, kitConfigDir: null, commonDir: null, players, collars: [],
+  };
+}
+
 /* ---------- kits ---------- */
 // <prefix>u0XXX<p|g><N><suffix>: the three characters after "u0" (team ID or XXX) are ignored.
 // p = outfield kit N, g = goalkeeper kit N. dummy_kit is the main kit texture (empty prefix/suffix).

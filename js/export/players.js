@@ -248,8 +248,8 @@ export function playerSummary(p) {
   if (p.collars) return `${p.fmdls.length} collar model${p.fmdls.length === 1 ? '' : 's'}`;
   const parts = [];
   if (p.face?.fmdls.length) parts.push('face');
-  if (p.boots?.fmdls.length) parts.push(`boots k${p.gearId}`);
-  if (p.gloves?.fmdls.length) parts.push(`gloves g${p.gearId}`);
+  if (p.boots?.fmdls.length) parts.push(p.gearId ? `boots k${p.gearId}` : 'boots');
+  if (p.gloves?.fmdls.length) parts.push(p.gearId ? `gloves g${p.gearId}` : 'gloves');
   if (defaultsOn(p)) {
     const d = defaultParts(p);
     if (d.boots) parts.push(d.hands ? `default boots & ${defaultHandsLabel(d)}` : 'default boots');

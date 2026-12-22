@@ -190,9 +190,11 @@ export const kitOfModel = (path) => listedModels.get(normPath(path).toLowerCase(
  * with glove_l / glove_r.mtl, else materials.mtl). A boots folder has no .xml: the game loads its boots.model,
  * with boots.mtl. Hair is the other exception: a face folder's hair_*.model files are always loaded, unless
  * the folder has a hair.xml, which then decides like any other .xml. They use the folder's hair.mtl, else its
- * face.mtl. Entries for the viewer's own default .model files come in `defaults`.
+ * face.mtl. Entries for the viewer's own default .model files come in `defaults`. `referees` (findReferees) names
+ * the face, boots and gloves folders of referees, which aren't in a Faces, Boots or Gloves folder.
  */
-export async function readModelLists(defaults = []) {
+export async function readModelLists(defaults = [], referees = []) {
+  const refereeFolders = (kind) => referees.map((r) => r[kind]).filter(Boolean);
   const lists = new Map(), problems = [];
   for (const xml of allPaths().filter((p) => /\.xml$/i.test(p))) {
     let entries;
@@ -211,7 +213,7 @@ export async function readModelLists(defaults = []) {
       }
     }
   }
-  for (const dir of faceFolders()) {
+  for (const dir of new Set([...faceFolders(), ...refereeFolders('face')])) {
     const inDir = (name) => index.real(`${dir ? `${dir}/` : ''}${name}`);
     if (!inDir('face.xml')) {
       for (const entry of compilerFaceList(dir)) {
@@ -226,12 +228,12 @@ export async function readModelLists(defaults = []) {
   }
   const add = (entry) => { if (!lists.has(entry.path.toLowerCase())) lists.set(entry.path.toLowerCase(), { ...entry, xml: null }); };
   defaults.forEach(add);
-  for (const dir of gearFolders('boots')) {
+  for (const dir of [...gearFolders('boots'), ...refereeFolders('boots')]) {
     const inDir = (name) => index.real(`${dir}/${name}`);
     const path = inDir('boots.model');
     if (path) add({ path, mtl: inDir('boots.mtl') || inDir('materials.mtl'), type: 'boots' });
   }
-  for (const dir of gearFolders('gloves')) {
+  for (const dir of [...gearFolders('gloves'), ...refereeFolders('gloves')]) {
     const inDir = (name) => index.real(`${dir}/${name}`);
     if (inDir('glove.xml')) continue;
     for (const side of ['l', 'r']) {
