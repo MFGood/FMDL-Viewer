@@ -11,7 +11,7 @@ using CUE4Parse.UE4.Versions;
 static class Game {
     const BindingFlags Any = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
 
-    /// The files that aren't encrypted, which is all but the few paks of unreleased content.
+    /// The files that aren't encrypted, which is all but the few paks of unreleased content, and what the game has downloaded since.
     public static DefaultFileProvider Open(string paks, string usmap) {
         var game = new DefaultFileProvider(paks, SearchOption.TopDirectoryOnly, new VersionContainer(EGame.GAME_UE5_9), StringComparer.OrdinalIgnoreCase) {
             MappingsContainer = new FileUsmapTypeMappingsProvider(usmap),
@@ -22,6 +22,13 @@ static class Game {
         foreach (var reader in game.MountedVfs.OfType<IoStoreReader>()) {
             var id = reader.TocResource.ChunkIds.FirstOrDefault(c => c.ChunkType == (byte)EIoChunkType5.ContainerHeader);
             if (id.ChunkType == (byte)EIoChunkType5.ContainerHeader) field.SetValue(reader, new Lazy<FIoContainerHeader>(() => Header(reader.Read(id))));
+        }
+        var saved = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FortniteGame", "Saved");
+        if (Cache.Open(Path.Combine(paks, "pakchunk100iad-WindowsClient.uondemandtoc"), saved) is var (utoc, ucas, header)) {
+            game.RegisterVfs("cached.utoc", [new MemoryStream(utoc), new MemoryStream(ucas)]);
+            game.Mount();
+            var cached = game.MountedVfs.OfType<IoStoreReader>().First(r => r.Name == "cached.utoc");
+            field.SetValue(cached, new Lazy<FIoContainerHeader>(() => Header(header)));
         }
         game.PostMount();
         return game;
