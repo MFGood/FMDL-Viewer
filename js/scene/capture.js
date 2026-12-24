@@ -9,7 +9,7 @@ import { state } from '../core/state.js';
 import { FOV, view } from './navigation.js';
 import { framedBox } from './framing.js';
 import { updateUvAnimations } from './materials.js';
-import { running, poseRun, animationSeconds, currentAnimation } from '../animation/rig.js';
+import { running, poseRun, animationSeconds, introSeconds, currentAnimation } from '../animation/rig.js';
 
 const HALF_TAN = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
 const FILL = 0.92; // of the picture's width or height the model may take up
@@ -177,21 +177,28 @@ export function shownPart() {
   return { x, y, width: Math.min(W, b.maxX + room) - x, height: Math.min(H, b.maxY + room) - y };
 }
 
-/** How many frames the playing animation takes at `fps`. */
-export const animationFrameCount = (fps) => Math.max(2, Math.round(animationSeconds() * fps));
+/** The part of the playing animation to save, in seconds: { from, length }. All of it, or with `skipIntro` just the part that loops. */
+export function animationPart(skipIntro) {
+  const from = skipIntro ? introSeconds() : 0;
+  return { from, length: animationSeconds() - from };
+}
+
+/** How many frames that part takes at `fps`. */
+export const animationFrameCount = (fps, skipIntro) => Math.max(2, Math.round(animationPart(skipIntro).length * fps));
 
 /**
- * Frames of the playing animation from start to finish, seen as the view is now through `crop` ({ x, y, width,
- * height } in the stage's CSS pixels): yields one canvas per frame. The view can be moved meanwhile.
+ * Frames of the playing animation from start to finish (or without its intro, see animationPart), seen as the view is
+ * now through `crop` ({ x, y, width, height } in the stage's CSS pixels): yields one canvas per frame. The view can
+ * be moved meanwhile.
  */
-export async function* animationFrames({ width, height, background, fps, crop }) {
+export async function* animationFrames({ width, height, background, fps, crop, skipIntro = false }) {
   shownBox(); // or its error
-  const seconds = animationSeconds(), count = animationFrameCount(fps), playing = currentAnimation(), model = state.models[0];
+  const { from, length } = animationPart(skipIntro), count = animationFrameCount(fps, skipIntro), playing = currentAnimation(), model = state.models[0];
   const cam = cropCamera(crop, width, height);
   for (let i = 0; i < count; i++) {
     if (!running() || currentAnimation() !== playing || state.models[0] !== model) throw new Error('the player or animation changed');
-    // Spread evenly over the animation, so the last frame leads back into the first.
-    const t = (i / count) * seconds;
+    // Spread evenly over it, so the last frame leads back into the first.
+    const t = from + (i / count) * length;
     updateUvAnimations(t);
     poseRun(t, true);
     const frame = renderFrame(cam, width, height);

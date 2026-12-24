@@ -318,6 +318,11 @@ label.chk {
   min-width: 0;
 }
 
+label.chk:has(input:disabled) {
+  opacity: .5;
+  cursor: default;
+}
+
 .chk-row {
   display: flex;
   gap: 8px;

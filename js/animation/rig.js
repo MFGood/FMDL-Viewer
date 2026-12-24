@@ -40,6 +40,9 @@ export const currentClipInfo = () => clip && { seconds: clipDuration(clip), fram
 /** How long the animation takes from start to finish, in seconds: the clip, or one stride of the run cycle. */
 export const animationSeconds = () => (clip ? clipDuration(clip) : PERIOD);
 
+/** How long the animation's intro takes, the part it plays only once before looping, in seconds; 0 without one. */
+export const introSeconds = () => (clip?.loop || 0) / (clip?.fps || 1);
+
 /**
  * The clips that come with the viewer, by category: { category: [path under CLIP_FOLDER, …] } (its clips.json).
  * On this computer's own server, also the emotes converted from a Fortnite install (research/fortnite-emotes),

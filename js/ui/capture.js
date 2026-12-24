@@ -6,12 +6,12 @@
 import { $, buttonRow, el } from '../core/dom.js';
 import { state } from '../core/state.js';
 import { showError } from '../core/notices.js';
-import { cropPicture, shownPart, turntableFrames, animationFrames, animationFrameCount, encodeGif, encodeMp4 } from '../scene/capture.js';
+import { cropPicture, shownPart, turntableFrames, animationFrames, animationPart, animationFrameCount, encodeGif, encodeMp4 } from '../scene/capture.js';
 import { stage } from '../scene/stage.js';
 import { teamGrid, gridPlayers } from './team-grid.js';
 import { addPanel } from './panels.js';
 import { initCrop, updateCrop, resetCrop, fitCrop, setCropSize, setCropScale, cropRect, cropSize, cropScale } from './crop.js';
-import { running, animationSeconds } from '../animation/rig.js';
+import { running, animationSeconds, introSeconds, currentAnimation } from '../animation/rig.js';
 
 const MODES = {
   player: { label: 'Player', backgrounds: ['transparent', 'viewport', 'custom'], save: 'Save PNG',
@@ -31,7 +31,7 @@ const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(v
 
 const settings = {
   mode: 'player', sizes: {}, backgrounds: {}, seconds: 3, fps: 20, color: '#202624', cup: '', columns: null,
-  animationFps: 30, crop: null,
+  animationFps: 30, skipIntro: false, crop: null,
   ...read(STORAGE_KEY, {}),
 };
 const remember = () => write(STORAGE_KEY, settings);
@@ -101,6 +101,7 @@ function render() {
   $('captureSave').textContent = spec.save;
   $('captureAnimation').hidden = mode !== 'player';
   $('captureAnimFps').value = settings.animationFps;
+  $('captureSkipIntro').checked = settings.skipIntro;
   renderAnimationNote();
   $('captureAnimProgress').textContent = '';
   renderAvailability();
@@ -129,6 +130,7 @@ function fitToPlayer() {
 
 function readAnimationSettings() {
   settings.animationFps = Math.min(60, Math.max(5, Math.round(+$('captureAnimFps').value || 30)));
+  settings.skipIntro = $('captureSkipIntro').checked;
   remember();
   $('captureAnimFps').value = settings.animationFps;
   renderAnimationNote();
@@ -138,21 +140,25 @@ function readAnimationSettings() {
 const animated = () => running() && state.meshObjects.some((m) => m.shown);
 
 let notedAnimation = ''; // what the note was last written for
+const animationNow = () => `${animated()} ${currentAnimation()} ${animationSeconds()} ${introSeconds()}`;
 
 function renderAnimationNote() {
-  const on = animated(), fps = settings.animationFps;
-  notedAnimation = `${on} ${animationSeconds()}`;
+  const on = animated(), fps = settings.animationFps, intro = introSeconds() > 0, skip = settings.skipIntro;
+  notedAnimation = animationNow();
   $('captureAnimNote').textContent = !on ? 'Turn on an animation in the Animation tab to save it.'
-    : `The animation from start to finish (${animationSeconds().toFixed(1)} s, ${animationFrameCount(fps)} frames), inside the crop.`
+    : `${intro && skip ? 'The part of the animation that loops' : 'The animation from start to finish'} (${animationPart(skip).length.toFixed(1)} s, ${animationFrameCount(fps, skip)} frames), inside the crop.`
+      + (intro && !skip ? ` It starts with a ${introSeconds().toFixed(1)} s intro; skip that for a seamless loop.` : '')
       + (backgroundOf('player') === 'transparent' ? ' Over a transparent background GIFs have hard edges, and MP4s, which can\'t be see-through, get the viewport\'s color.' : '');
   $('captureAnimSettings').hidden = !on;
+  $('captureSkipIntro').disabled = !intro;
+  $('captureSkipIntro').parentElement.title = intro ? 'Save only the part that repeats' : 'This animation has no intro';
   for (const id of ['captureGif', 'captureMp4']) $(id).disabled = busy || !on;
 }
 
 /** Keep the crop over the viewport, and the note, in step with the panel, the window and the animation. Runs every frame. */
 export function updateCapture() {
   const open = !$('capture').hidden && settings.mode === 'player';
-  if (open && notedAnimation !== `${animated()} ${animationSeconds()}`) renderAnimationNote();
+  if (open && notedAnimation !== animationNow()) renderAnimationNote();
   updateCrop(open);
   const typing = [$('captureWidth'), $('captureHeight')].includes(document.activeElement);
   if (open && !typing && notedSize !== `${cropSize()} ${cropScale()}`) renderCropSize();
@@ -163,7 +169,7 @@ async function saveAnimation(type) {
   readAnimationSettings();
   const [width, height] = cropSize(), crop = cropRect();
   const fps = type === 'gif' ? Math.min(50, settings.animationFps) : settings.animationFps; // browsers slow GIFs down past 50
-  const total = animationFrameCount(fps), note = $('captureAnimProgress');
+  const total = animationFrameCount(fps, settings.skipIntro), note = $('captureAnimProgress');
   const progress = (n) => { note.textContent = `Frame ${n} of ${total}…`; };
   const background = backgroundColor() || (type === 'gif' ? null : getComputedStyle(stage).backgroundColor), name = fileName('animation', type);
   busy = true;
@@ -171,7 +177,7 @@ async function saveAnimation(type) {
   renderAnimationNote();
   note.textContent = 'Working…';
   try {
-    const frames = animationFrames({ width, height, background, fps, crop });
+    const frames = animationFrames({ width, height, background, fps, crop, skipIntro: settings.skipIntro });
     download(await (type === 'gif' ? encodeGif(frames, fps, progress, !background) : encodeMp4(frames, { width, height, fps }, progress)), name);
     note.textContent = 'Saved.';
   } catch (e) {
@@ -288,6 +294,7 @@ export function initCapture() {
   $('captureCropReset').addEventListener('click', resetCrop);
   $('captureCropFit').addEventListener('click', fitToPlayer);
   $('captureAnimFps').addEventListener('change', readAnimationSettings);
+  $('captureSkipIntro').addEventListener('change', readAnimationSettings);
   initCrop({
     start: settings.crop,
     changed: (crop) => { settings.crop = crop; remember(); },
